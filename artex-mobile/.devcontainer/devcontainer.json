@@ -1,0 +1,13 @@
+{
+  "name": "ARTEX-Mobile (ريميو)",
+  "image": "mcr.microsoft.com/devcontainers/go:1.22-bookworm",
+  "features": {
+    "ghcr.io/devcontainers/features/node:1": { "version": "20" }
+  },
+  "postCreateCommand": "cd artex-mobile/remo && go mod download && cd ../web && npm ci",
+  "postStartCommand": "bash artex-mobile/scripts/codespaces-boot.sh",
+  "customizations": {
+    "vscode": { "extensions": ["golang.go", "dbaeumer.vscode-eslint"] }
+  },
+  "remoteEnv": { "REMO_RUNNERS": "cloud" }
+}

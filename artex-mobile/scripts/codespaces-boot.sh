@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# يشغّل ريمو جوه Codespaces. المفاتيح تتحط كـ Codespaces secrets:
+#   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
+set -euo pipefail
+
+cd "$(dirname "$0")/../remo"
+
+: "${SUPABASE_URL:?لازم SUPABASE_URL (Codespaces secret)}"
+: "${SUPABASE_SERVICE_ROLE_KEY:?لازم SUPABASE_SERVICE_ROLE_KEY (Codespaces secret)}"
+
+export REMO_ID="${REMO_ID:-remo-$(hostname)}"
+export REMO_RUNNERS="${REMO_RUNNERS:-cloud}"
+
+echo "ريمو بيبدأ · id=$REMO_ID · runners=$REMO_RUNNERS"
+exec go run ./cmd/remo

@@ -1,0 +1,156 @@
+import { supabase } from './supabase'
+import type { EventRow } from './format'
+
+export interface Project {
+  id: string
+  name: string
+  description: string
+  created_at: string
+}
+
+export interface Task {
+  id: string
+  project_id: string
+  title: string
+  goal: string
+  runner: 'cloud' | 'phone'
+  status: string
+  payload: { steps?: { run: string }[] }
+  result: Record<string, unknown> | null
+  attempts: number
+  max_attempts: number
+  created_at: string
+  started_at: string | null
+  finished_at: string | null
+}
+
+export interface MemoryEntry {
+  id: string
+  project_id: string
+  kind: string
+  key: string
+  value: Record<string, unknown>
+  updated_at: string
+}
+
+export interface RemoAgent {
+  id: string
+  name: string
+  host: string
+  last_seen_at: string
+  online: boolean
+}
+
+function unwrap<T>(res: { data: T | null; error: { message: string } | null }): T {
+  if (res.error) throw new Error(res.error.message)
+  return res.data as T
+}
+
+export async function listProjects(): Promise<Project[]> {
+  return unwrap(await supabase.from('projects').select('id,name,description,created_at').order('created_at', { ascending: false }))
+}
+
+export async function createProject(name: string, description: string): Promise<Project> {
+  const { data: userData } = await supabase.auth.getUser()
+  const userId = userData.user?.id ?? null
+  return unwrap(
+    await supabase.from('projects').insert({ name, description, created_by: userId }).select('id,name,description,created_at').single(),
+  )
+}
+
+export async function listTasks(projectId: string): Promise<Task[]> {
+  return unwrap(
+    await supabase
+      .from('tasks')
+      .select('id,project_id,title,goal,runner,status,payload,result,attempts,max_attempts,created_at,started_at,finished_at')
+      .eq('project_id', projectId)
+      .order('created_at', { ascending: false })
+      .limit(50),
+  )
+}
+
+export async function getTask(taskId: string): Promise<Task> {
+  return unwrap(
+    await supabase
+      .from('tasks')
+      .select('id,project_id,title,goal,runner,status,payload,result,attempts,max_attempts,created_at,started_at,finished_at')
+      .eq('id', taskId)
+      .single(),
+  )
+}
+
+export async function createTask(input: {
+  projectId: string
+  title: string
+  goal: string
+  runner: 'cloud' | 'phone'
+  steps: { run: string }[]
+}): Promise<Task> {
+  const { data: userData } = await supabase.auth.getUser()
+  return unwrap(
+    await supabase
+      .from('tasks')
+      .insert({
+        project_id: input.projectId,
+        title: input.title,
+        goal: input.goal,
+        runner: input.runner,
+        payload: { steps: input.steps },
+        created_by: userData.user?.id ?? null,
+      })
+      .select('*')
+      .single(),
+  )
+}
+
+export async function cancelTask(taskId: string): Promise<void> {
+  const res = await supabase.from('tasks').update({ status: 'canceled' }).eq('id', taskId)
+  if (res.error) throw new Error(res.error.message)
+}
+
+export async function listEvents(taskId: string): Promise<EventRow[]> {
+  return unwrap(
+    await supabase.from('task_events').select('id,seq,kind,content,created_at').eq('task_id', taskId).order('seq').limit(500),
+  )
+}
+
+export async function lastCheckpointStep(taskId: string): Promise<number> {
+  const rows = unwrap(
+    await supabase.from('checkpoints').select('step_no').eq('task_id', taskId).order('step_no', { ascending: false }).limit(1),
+  ) as { step_no: number }[]
+  return rows.length > 0 ? rows[0].step_no : 0
+}
+
+export function subscribeToTask(taskId: string, onChange: () => void): () => void {
+  const channel = supabase
+    .channel(`task-${taskId}`)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'task_events', filter: `task_id=eq.${taskId}` }, onChange)
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'tasks', filter: `id=eq.${taskId}` }, onChange)
+    .subscribe()
+  return () => {
+    void supabase.removeChannel(channel)
+  }
+}
+
+export async function listMemory(projectId: string): Promise<MemoryEntry[]> {
+  return unwrap(
+    await supabase
+      .from('memory_entries')
+      .select('id,project_id,kind,key,value,updated_at')
+      .eq('project_id', projectId)
+      .order('updated_at', { ascending: false })
+      .limit(100),
+  )
+}
+
+export async function addMemory(projectId: string, key: string, text: string): Promise<void> {
+  const res = await supabase.from('memory_entries').upsert(
+    { project_id: projectId, kind: 'note', key, value: { text } },
+    { onConflict: 'project_id,kind,key' },
+  )
+  if (res.error) throw new Error(res.error.message)
+}
+
+export async function listRemoAgents(): Promise<RemoAgent[]> {
+  return unwrap(await supabase.from('remo_agents').select('id,name,host,last_seen_at,online'))
+}
