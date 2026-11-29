@@ -1,5 +1,6 @@
 import { supabase } from './supabase'
 import type { EventRow } from './format'
+import { SECRET_REF_PATTERN } from './format'
 
 export interface Project {
   id: string
@@ -234,7 +235,6 @@ export interface AuditRow {
   at: string
 }
 
-export const SECRET_REF_PATTERN = /^CONNECTOR_[A-Z0-9_]{1,56}$/
 
 export async function listConnectors(): Promise<Connector[]> {
   return unwrap(await supabase.from('connectors').select('id,name,provider,secret_ref,scopes,enabled').order('created_at'))

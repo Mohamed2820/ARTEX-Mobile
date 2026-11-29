@@ -101,7 +101,7 @@ describe('splitBlocks', () => {
   })
 })
 
-import { SECRET_REF_PATTERN } from './api'
+import { SECRET_REF_PATTERN } from './format'
 
 describe('connector secret ref', () => {
   it('only allows CONNECTOR_ names, never worker credentials', () => {

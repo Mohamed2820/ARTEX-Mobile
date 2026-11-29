@@ -111,3 +111,6 @@ function pushText(blocks: Block[], text: string) {
   const t = text.trim()
   if (t) blocks.push({ kind: 'text', text: t })
 }
+
+/** Connector secrets must be named CONNECTOR_*, so they can never point at worker credentials. */
+export const SECRET_REF_PATTERN = /^CONNECTOR_[A-Z0-9_]{1,56}$/
