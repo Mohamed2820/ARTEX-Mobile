@@ -48,3 +48,9 @@
 - تشغيل ريمو محتاج: `REMO_ALLOWED_USERS` (معرّف مستخدمك في Supabase)، و`LLM_BASE_URL` و`LLM_API_KEY` و`LLM_MODEL` للمحادثة، و`CONNECTOR_*` لكل موصل.
 - أي اختبار على موبايل.
 - ربط ARTEX Core الكامل (Phase 3c).
+
+## اختبار وظيفي على Supabase الحقيقي (29 نوفمبر، 7:15 م) — اتأكد
+`supabase/tests/e2e_rls.sql` اتشغّل في SQL Editor على المشروع الحقيقي بمحاكاة JWT لكل دور (authenticated/service_role/anon)، وبينتهي بـ exception عشان كل حاجة تتعمل rollback. النتيجة:
+`user_msg_insert=ok; assistant_insert_blocked=ok; user_claim_blocked=ok; user_msg_update_blocked=ok; claim_chat=true/working; second_claim_rows=0; ctx_msgs=2 mem=1; final_status=done; bad_secret_ref_blocked=ok; status_pending=pending; consume_unapproved=null; other_user_approve_rows=0; owner_approve_rows=1; owner_set_used_blocked=ok; owner_edit_action_blocked=ok; consume1=CONNECTOR_GH; consume2=null; consume_denied=null; audit_rows=6; anon_tasks_blocked=ok`
+يعني: المحادثة (claim/streaming/ذاكرة/finish) وخزنة الموصلات (موافقة لمرة واحدة، رفض، عزل بين المستخدمين، سجل تدقيق) والصلاحيات شغالة على الداتا الحقيقية.
+**غير مؤكد لسه**: طبقة HTTP بتاعة ريمو مع مفاتيح sb_secret الجديدة، ومحادثة حقيقية بموديل Qwen (مستني المفتاح).
