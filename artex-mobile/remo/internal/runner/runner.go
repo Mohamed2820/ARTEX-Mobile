@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 	"sync"
@@ -55,15 +56,11 @@ func (s Shell) Run(ctx context.Context, step store.Step, sink Sink) (int, error)
 	if step.Cwd != "" {
 		cmd.Dir = step.Cwd
 	}
-	env := append([]string{}, s.BaseEnv...)
-	for k, v := range step.Env {
-		env = append(env, k+"="+v)
-	}
-	if len(env) > 0 {
-		cmd.Env = env
-	}
+	// Never inherit the worker's own environment: it holds the service_role
+	// key. Steps get a small allowlist plus BaseEnv plus vetted step.Env.
+	cmd.Env = buildEnv(s.BaseEnv, step.Env)
 
-	out := &collector{sink: sink}
+	out := &collector{sink: sink, redact: secretValues(os.Environ()), budget: maxOutputBytes}
 	cmd.Stdout = out.stream("stdout")
 	cmd.Stderr = out.stream("stderr")
 
@@ -80,12 +77,92 @@ func (s Shell) Run(ctx context.Context, step store.Step, sink Sink) (int, error)
 	return code, nil
 }
 
+const (
+	maxOutputBytes = 1 << 20 // per step, all streams together
+	maxLineBytes   = 4000
+)
+
+var safeInherit = []string{"PATH", "HOME", "LANG", "LC_ALL", "TERM", "TZ", "USER", "TMPDIR"}
+
+// blockedEnvKey reports names a task must not set: dynamic-linker hooks and
+// the worker's own credentials.
+func blockedEnvKey(k string) bool {
+	u := strings.ToUpper(k)
+	if strings.HasPrefix(u, "LD_") || strings.HasPrefix(u, "DYLD_") ||
+		strings.HasPrefix(u, "SUPABASE_") || strings.HasPrefix(u, "REMO_") ||
+		strings.HasPrefix(u, "GITHUB_") || u == "PATH" || u == "SHELL" || u == "BASH_ENV" || u == "ENV" {
+		return true
+	}
+	return strings.ContainsAny(k, "=\x00")
+}
+
+func buildEnv(base []string, stepEnv map[string]string) []string {
+	env := make([]string, 0, len(safeInherit)+len(base)+len(stepEnv))
+	for _, k := range safeInherit {
+		if v, ok := os.LookupEnv(k); ok {
+			env = append(env, k+"="+v)
+		}
+	}
+	env = append(env, base...)
+	for k, v := range stepEnv {
+		if blockedEnvKey(k) {
+			continue
+		}
+		env = append(env, k+"="+v)
+	}
+	return env
+}
+
+// secretValues collects values of sensitive-looking variables so they can be
+// scrubbed from streamed output (defense in depth, not the primary control).
+func secretValues(environ []string) []string {
+	var out []string
+	for _, kv := range environ {
+		i := strings.IndexByte(kv, '=')
+		if i < 0 {
+			continue
+		}
+		k, v := strings.ToUpper(kv[:i]), kv[i+1:]
+		if len(v) < 8 {
+			continue
+		}
+		if strings.Contains(k, "KEY") || strings.Contains(k, "TOKEN") || strings.Contains(k, "SECRET") || strings.Contains(k, "PASSWORD") {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
 // collector buffers output and forwards whole lines to the sink, so the web
 // app can show progress while a long step is still running.
 type collector struct {
 	mu      sync.Mutex
 	sink    Sink
 	pending map[string]*bytes.Buffer
+	redact  []string
+	budget  int
+	capped  bool
+}
+
+// emit applies redaction, line cap and the per-step output budget.
+// Caller holds c.mu.
+func (c *collector) emit(kind, line string) {
+	if c.sink == nil || c.capped {
+		return
+	}
+	for _, sec := range c.redact {
+		line = strings.ReplaceAll(line, sec, "[REDACTED]")
+	}
+	if len(line) > maxLineBytes {
+		line = line[:maxLineBytes] + "…[مقطوع]"
+	}
+	if c.budget > 0 && len(line) > c.budget {
+		c.capped = true
+		c.sink("log", "تم قطع المخرجات: تعدت الحد الأقصى للخطوة")
+		return
+	}
+	c.budget -= len(line)
+	c.sink(kind, line)
 }
 
 func (c *collector) stream(kind string) *kindWriter {
@@ -102,8 +179,8 @@ func (c *collector) flush() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for kind, buf := range c.pending {
-		if buf.Len() > 0 && c.sink != nil {
-			c.sink(kind, buf.String())
+		if buf.Len() > 0 {
+			c.emit(kind, buf.String())
 		}
 		buf.Reset()
 	}
@@ -126,9 +203,14 @@ func (w *kindWriter) Write(p []byte) (int, error) {
 		}
 		line := string(buf.Bytes()[:idx])
 		buf.Next(idx + 1)
-		if w.c.sink != nil && strings.TrimSpace(line) != "" {
-			w.c.sink(w.kind, line)
+		if strings.TrimSpace(line) != "" {
+			w.c.emit(w.kind, line)
 		}
+	}
+	// A stream with no newlines must not grow without bound.
+	if buf.Len() > maxLineBytes*4 {
+		w.c.emit(w.kind, buf.String())
+		buf.Reset()
 	}
 	return len(p), nil
 }

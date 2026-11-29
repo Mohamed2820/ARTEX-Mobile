@@ -1,6 +1,7 @@
-// Minimal service worker: keeps the shell available offline.
-const CACHE = 'artex-mobile-v1'
-const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg']
+// Service worker: offline shell only. Never caches Supabase/API traffic.
+const CACHE = 'artex-mobile-v2'
+const BASE = new URL('./', self.location).pathname
+const SHELL = [BASE, BASE + 'index.html', BASE + 'manifest.webmanifest', BASE + 'icon.svg']
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()))
@@ -15,8 +16,10 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const req = event.request
-  if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return
+  const url = new URL(req.url)
+  if (req.method !== 'GET' || url.origin !== self.location.origin) return
+  if (!url.pathname.startsWith(BASE)) return
   event.respondWith(
-    fetch(req).catch(() => caches.match(req).then((hit) => hit || caches.match('/index.html'))),
+    fetch(req).catch(() => caches.match(req).then((hit) => hit || caches.match(BASE + 'index.html'))),
   )
 })

@@ -64,3 +64,50 @@ func TestRunUsesWorkingDirAndEnv(t *testing.T) {
 		t.Fatalf("lines = %q", got)
 	}
 }
+
+func TestStepDoesNotInheritWorkerSecrets(t *testing.T) {
+	t.Setenv("SUPABASE_SERVICE_ROLE_KEY", "super-secret-service-role-value")
+	t.Setenv("SOME_API_TOKEN", "another-secret-token-value")
+	sink, lines := collect()
+	_, err := Shell{DefaultTimeout: 10 * time.Second}.Run(
+		context.Background(), store.Step{Run: "env"}, sink)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(*lines, "|")
+	if strings.Contains(got, "super-secret") || strings.Contains(got, "another-secret") ||
+		strings.Contains(got, "SUPABASE_SERVICE_ROLE_KEY") {
+		t.Fatalf("worker secret leaked into step env/output: %q", got)
+	}
+}
+
+func TestStepEnvBlocksDangerousKeys(t *testing.T) {
+	sink, lines := collect()
+	_, err := Shell{DefaultTimeout: 10 * time.Second}.Run(context.Background(),
+		store.Step{Run: "echo ld=$LD_PRELOAD sb=$SUPABASE_URL ok=$MY_VAR",
+			Env: map[string]string{"LD_PRELOAD": "/tmp/x.so", "SUPABASE_URL": "x", "MY_VAR": "fine"}}, sink)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(*lines, "|")
+	if !strings.Contains(got, "ld= sb= ok=fine") {
+		t.Fatalf("env filtering wrong: %q", got)
+	}
+}
+
+func TestOutputIsRedactedAndCapped(t *testing.T) {
+	c := &collector{redact: []string{"topsecretvalue123"}, budget: 50}
+	var got []string
+	c.sink = func(k, s string) { got = append(got, s) }
+	w := c.stream("stdout")
+	_, _ = w.Write([]byte("key=topsecretvalue123\n"))
+	if len(got) != 1 || strings.Contains(got[0], "topsecret") {
+		t.Fatalf("not redacted: %v", got)
+	}
+	for i := 0; i < 20; i++ {
+		_, _ = w.Write([]byte("0123456789012345678901234567890\n"))
+	}
+	if len(got) > 5 {
+		t.Fatalf("budget not enforced, %d lines", len(got))
+	}
+}

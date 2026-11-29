@@ -7,6 +7,7 @@ cd "$(dirname "$0")/../remo"
 
 : "${SUPABASE_URL:?لازم SUPABASE_URL (Codespaces secret)}"
 : "${SUPABASE_SERVICE_ROLE_KEY:?لازم SUPABASE_SERVICE_ROLE_KEY (Codespaces secret)}"
+: "${REMO_ALLOWED_USERS:?لازم REMO_ALLOWED_USERS: id المستخدمين المسموح لهم (Codespaces secret). من غيره ريمو مش بينفذ حاجة}"
 
 export REMO_ID="${REMO_ID:-remo-$(hostname)}"
 export REMO_RUNNERS="${REMO_RUNNERS:-cloud}"

@@ -20,6 +20,7 @@ type Task struct {
 	Payload     json.RawMessage `json:"payload"`
 	Attempts    int             `json:"attempts"`
 	MaxAttempts int             `json:"max_attempts"`
+	CreatedBy   string          `json:"created_by,omitempty"`
 }
 
 // Step is one unit of work inside a task payload. A checkpoint is written

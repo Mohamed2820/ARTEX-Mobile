@@ -30,6 +30,10 @@ func main() {
 		log.Fatal("لازم SUPABASE_URL و SUPABASE_SERVICE_ROLE_KEY — راجع artex-mobile/README.md")
 	}
 
+	if len(splitList(os.Getenv("REMO_ALLOWED_USERS"))) == 0 {
+		log.Print("تحذير: REMO_ALLOWED_USERS فاضي، ومفيش مهمة هتتنفذ لحد ما تحط id بتاعك")
+	}
+
 	id := os.Getenv("REMO_ID")
 	if id == "" {
 		host, _ := os.Hostname()
@@ -40,13 +44,14 @@ func main() {
 	}
 
 	a := &agent.Agent{
-		Store:   store.New(baseURL, key),
-		Runner:  runner.Shell{DefaultTimeout: durationEnv("REMO_STEP_TIMEOUT_SECONDS", 30*time.Minute)},
-		ID:      id,
-		Lease:   durationEnv("REMO_LEASE_SECONDS", 2*time.Minute),
-		Poll:    durationEnv("REMO_POLL_SECONDS", 3*time.Second),
-		Runners: splitList(os.Getenv("REMO_RUNNERS")),
-		Log:     func(format string, args ...any) { log.Printf(format, args...) },
+		Store:        store.New(baseURL, key),
+		Runner:       runner.Shell{DefaultTimeout: durationEnv("REMO_STEP_TIMEOUT_SECONDS", 30*time.Minute)},
+		ID:           id,
+		Lease:        durationEnv("REMO_LEASE_SECONDS", 2*time.Minute),
+		Poll:         durationEnv("REMO_POLL_SECONDS", 3*time.Second),
+		Runners:      splitList(os.Getenv("REMO_RUNNERS")),
+		AllowedUsers: splitList(os.Getenv("REMO_ALLOWED_USERS")),
+		Log:          func(format string, args ...any) { log.Printf(format, args...) },
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

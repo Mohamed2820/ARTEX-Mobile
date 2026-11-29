@@ -27,7 +27,11 @@ type Agent struct {
 	Lease   time.Duration
 	Poll    time.Duration
 	Runners []string
-	Log     func(format string, args ...any)
+	// AllowedUsers lists auth user ids whose tasks may run. Empty means
+	// nothing runs (fail closed): anyone can sign up on Supabase, and a task is
+	// shell execution on this machine.
+	AllowedUsers []string
+	Log          func(format string, args ...any)
 }
 
 func (a *Agent) logf(format string, args ...any) {
@@ -83,6 +87,9 @@ func (a *Agent) RunOnce(ctx context.Context) (bool, error) {
 
 // Execute runs the task's remaining steps.
 func (a *Agent) Execute(ctx context.Context, task *store.Task) error {
+	if !a.allowed(task.CreatedBy) {
+		return a.fail(ctx, task, "صاحب المهمة مش مسموح له بالتنفيذ على ريمو")
+	}
 	var payload store.Payload
 	if len(task.Payload) > 0 {
 		if err := json.Unmarshal(task.Payload, &payload); err != nil {
@@ -181,4 +188,16 @@ func (a *Agent) heartbeat(ctx context.Context, taskID string) {
 			}
 		}
 	}
+}
+
+func (a *Agent) allowed(user string) bool {
+	if user == "" {
+		return false
+	}
+	for _, u := range a.AllowedUsers {
+		if u == user {
+			return true
+		}
+	}
+	return false
 }
