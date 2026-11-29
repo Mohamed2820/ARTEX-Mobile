@@ -111,3 +111,21 @@ func TestOutputIsRedactedAndCapped(t *testing.T) {
 		t.Fatalf("budget not enforced, %d lines", len(got))
 	}
 }
+
+func TestInjectedSecretReachesOnlyThisStepAndIsRedacted(t *testing.T) {
+	sink, lines := collect()
+	_, err := Shell{DefaultTimeout: 10 * time.Second}.Run(context.Background(),
+		store.Step{Run: "echo token=$CONNECTOR_SECRET", Injected: map[string]string{"CONNECTOR_SECRET": "abcd-1234-secret"}}, sink)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(*lines, "|")
+	if strings.Contains(got, "abcd-1234-secret") || !strings.Contains(got, "[REDACTED]") {
+		t.Fatalf("secret not redacted: %q", got)
+	}
+	sink2, lines2 := collect()
+	_, _ = Shell{DefaultTimeout: 10 * time.Second}.Run(context.Background(), store.Step{Run: "echo [$CONNECTOR_SECRET]"}, sink2)
+	if !strings.Contains(strings.Join(*lines2, "|"), "[]") {
+		t.Fatalf("secret leaked into a later step: %v", *lines2)
+	}
+}

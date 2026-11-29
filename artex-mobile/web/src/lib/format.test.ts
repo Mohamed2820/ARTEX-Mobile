@@ -100,3 +100,22 @@ describe('splitBlocks', () => {
     expect(splitBlocks('<img src=x onerror=alert(1)>')).toEqual([{ kind: 'text', text: '<img src=x onerror=alert(1)>' }])
   })
 })
+
+import { SECRET_REF_PATTERN } from './api'
+
+describe('connector secret ref', () => {
+  it('only allows CONNECTOR_ names, never worker credentials', () => {
+    expect(SECRET_REF_PATTERN.test('CONNECTOR_GITHUB_MAIN')).toBe(true)
+    expect(SECRET_REF_PATTERN.test('SUPABASE_SERVICE_ROLE_KEY')).toBe(false)
+    expect(SECRET_REF_PATTERN.test('connector_x')).toBe(false)
+    expect(SECRET_REF_PATTERN.test('CONNECTOR_')).toBe(false)
+  })
+})
+
+describe('buildPayload connector syntax', () => {
+  it('parses @connector prefix and leaves other lines alone', () => {
+    expect(buildPayload('echo hi\n@github-main gh api user\n# note')).toEqual({
+      steps: [{ run: 'echo hi' }, { run: 'gh api user', connector: 'github-main' }],
+    })
+  })
+})

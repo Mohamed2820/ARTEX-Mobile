@@ -210,3 +210,84 @@ func TestExecuteRefusesUnlistedOrAnonymousCreators(t *testing.T) {
 		}
 	})
 }
+
+type fakeConnectors struct {
+	statuses []string // returned in order, last one repeats
+	ref      string
+	consumed int
+	asked    string
+}
+
+func (f *fakeConnectors) RequestConnectorUse(_ context.Context, _, name, action string) (string, error) {
+	f.asked = name + "|" + action
+	return "req-1", nil
+}
+func (f *fakeConnectors) ConnectorRequestStatus(context.Context, string) (string, error) {
+	s := f.statuses[0]
+	if len(f.statuses) > 1 {
+		f.statuses = f.statuses[1:]
+	}
+	return s, nil
+}
+func (f *fakeConnectors) ConsumeConnectorRequest(context.Context, string) (string, error) {
+	f.consumed++
+	return f.ref, nil
+}
+
+func connectorTask(t *testing.T) *store.Task {
+	t.Helper()
+	raw, _ := json.Marshal(store.Payload{Steps: []store.Step{{Run: "gh api user", Connector: "github-main"}}})
+	return &store.Task{ID: "t-9", Payload: raw, MaxAttempts: 3, Attempts: 1, CreatedBy: "u-owner"}
+}
+
+type injectRunner struct{ got map[string]string }
+
+func (r *injectRunner) Run(_ context.Context, s store.Step, _ func(string, string)) (int, error) {
+	r.got = s.Injected
+	return 0, nil
+}
+
+func TestConnectorStepWaitsForApprovalThenGetsSecretOnce(t *testing.T) {
+	t.Setenv("CONNECTOR_GITHUB_MAIN", "ghp_example_secret_value")
+	st := &fakeStore{}
+	cs := &fakeConnectors{statuses: []string{"pending", "pending", "approved"}, ref: "CONNECTOR_GITHUB_MAIN"}
+	r := &injectRunner{}
+	a := &Agent{Store: st, Runner: r, ID: "remo-1", AllowedUsers: []string{"u-owner"},
+		Connectors: cs, ApprovalPoll: time.Millisecond, ApprovalWait: time.Second}
+	if err := a.Execute(context.Background(), connectorTask(t)); err != nil {
+		t.Fatal(err)
+	}
+	if st.completed != "succeeded" || r.got["CONNECTOR_SECRET"] != "ghp_example_secret_value" || cs.consumed != 1 {
+		t.Fatalf("completed=%s injected=%v consumed=%d", st.completed, r.got, cs.consumed)
+	}
+	if !strings.Contains(cs.asked, "github-main|") || !strings.Contains(cs.asked, "gh api user") {
+		t.Fatalf("approval request must show the exact command, got %q", cs.asked)
+	}
+}
+
+func TestConnectorStepDeniedExpiredOrUnconfiguredNeverRuns(t *testing.T) {
+	for name, tc := range map[string]*fakeConnectors{
+		"denied":  {statuses: []string{"denied"}},
+		"expired": {statuses: []string{"expired"}},
+		"timeout": {statuses: []string{"pending"}},
+		"bad ref": {statuses: []string{"approved"}, ref: "SUPABASE_SERVICE_ROLE_KEY"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("SUPABASE_SERVICE_ROLE_KEY", "must-never-be-injected")
+			st := &fakeStore{}
+			r := &injectRunner{}
+			a := &Agent{Store: st, Runner: r, ID: "remo-1", AllowedUsers: []string{"u-owner"},
+				Connectors: tc, ApprovalPoll: time.Millisecond, ApprovalWait: 20 * time.Millisecond}
+			_ = a.Execute(context.Background(), connectorTask(t))
+			if st.completed != "failed" || r.got != nil {
+				t.Fatalf("completed=%s injected=%v", st.completed, r.got)
+			}
+		})
+	}
+	st := &fakeStore{}
+	a := &Agent{Store: st, Runner: &injectRunner{}, ID: "remo-1", AllowedUsers: []string{"u-owner"}}
+	_ = a.Execute(context.Background(), connectorTask(t))
+	if st.completed != "failed" {
+		t.Fatalf("no connector store: completed=%s", st.completed)
+	}
+}

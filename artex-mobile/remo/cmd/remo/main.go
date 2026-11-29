@@ -53,6 +53,7 @@ func main() {
 		Poll:         durationEnv("REMO_POLL_SECONDS", 3*time.Second),
 		Runners:      splitList(os.Getenv("REMO_RUNNERS")),
 		AllowedUsers: splitList(os.Getenv("REMO_ALLOWED_USERS")),
+		Connectors:   pg,
 		Log:          func(format string, args ...any) { log.Printf(format, args...) },
 	}
 

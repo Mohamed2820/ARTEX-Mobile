@@ -1,0 +1,53 @@
+name: artex-mobile-pages
+
+# Builds the control web app and publishes it to GitHub Pages.
+# Pages must be enabled in the repo settings (Source: GitHub Actions) and the
+# github-pages environment only deploys from branches it allows (default: main).
+on:
+  push:
+    branches: [main]
+    paths: ['artex-mobile/web/**', '.github/workflows/artex-mobile-pages.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: artex-mobile/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: artex-mobile/web/package-lock.json
+      - run: npm ci
+      - run: npx vitest run
+      - run: npm run build
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+      - run: cp dist/index.html dist/404.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: artex-mobile/web/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

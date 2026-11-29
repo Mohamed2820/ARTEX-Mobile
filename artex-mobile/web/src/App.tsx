@@ -8,6 +8,7 @@ import ProjectView from './screens/ProjectView'
 import TaskView from './screens/TaskView'
 import MemoryView from './screens/MemoryView'
 import Chat from './screens/Chat'
+import Connectors from './screens/Connectors'
 
 type Route =
   | { name: 'projects' }
@@ -15,6 +16,7 @@ type Route =
   | { name: 'task'; taskId: string; project: Project }
   | { name: 'memory'; project: Project }
   | { name: 'chat'; project: Project }
+  | { name: 'connectors' }
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null)
@@ -37,7 +39,10 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <button className="link" onClick={() => setRoute({ name: 'projects' })}>ARTEX-Mobile</button>
-        <button className="link" onClick={() => supabase.auth.signOut()}>خروج</button>
+        <span>
+          <button className="link" onClick={() => setRoute({ name: 'connectors' })}>الخزنة</button>
+          <button className="link" onClick={() => supabase.auth.signOut()}>خروج</button>
+        </span>
       </header>
 
       <main>
@@ -55,6 +60,7 @@ export default function App() {
         {route.name === 'task' && (
           <TaskView taskId={route.taskId} onBack={() => setRoute({ name: 'project', project: route.project })} />
         )}
+        {route.name === 'connectors' && <Connectors onBack={() => setRoute({ name: 'projects' })} />}
         {route.name === 'chat' && (
           <Chat project={route.project} onBack={() => setRoute({ name: 'project', project: route.project })} />
         )}

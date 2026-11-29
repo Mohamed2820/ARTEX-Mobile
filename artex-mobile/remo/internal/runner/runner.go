@@ -59,8 +59,15 @@ func (s Shell) Run(ctx context.Context, step store.Step, sink Sink) (int, error)
 	// Never inherit the worker's own environment: it holds the service_role
 	// key. Steps get a small allowlist plus BaseEnv plus vetted step.Env.
 	cmd.Env = buildEnv(s.BaseEnv, step.Env)
+	redact := secretValues(os.Environ())
+	for k, v := range step.Injected {
+		cmd.Env = append(cmd.Env, k+"="+v)
+		if len(v) >= 4 {
+			redact = append(redact, v)
+		}
+	}
 
-	out := &collector{sink: sink, redact: secretValues(os.Environ()), budget: maxOutputBytes}
+	out := &collector{sink: sink, redact: redact, budget: maxOutputBytes}
 	cmd.Stdout = out.stream("stdout")
 	cmd.Stderr = out.stream("stderr")
 

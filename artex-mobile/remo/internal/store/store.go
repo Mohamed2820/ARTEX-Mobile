@@ -30,6 +30,12 @@ type Step struct {
 	Cwd            string            `json:"cwd,omitempty"`
 	TimeoutSeconds int               `json:"timeout_seconds,omitempty"`
 	Env            map[string]string `json:"env,omitempty"`
+	// Connector names a vault connector this step needs. The step only runs
+	// after the owner approves THIS use; the secret is exposed to this step
+	// as $CONNECTOR_SECRET and nowhere else.
+	Connector string `json:"connector,omitempty"`
+	// Injected is set by ريمو after approval, never read from the payload.
+	Injected map[string]string `json:"-"`
 }
 
 // Payload is the shape ريمو understands in tasks.payload.
@@ -52,4 +58,11 @@ type Store interface {
 	ResumeState(ctx context.Context, taskID string) (ResumeState, error)
 	Complete(ctx context.Context, taskID, agentID, status string, result map[string]any) (bool, error)
 	RetryOrFail(ctx context.Context, taskID, reason string) (string, error)
+}
+
+// ConnectorStore is the approval flow behind the connector vault.
+type ConnectorStore interface {
+	RequestConnectorUse(ctx context.Context, taskID, connector, action string) (string, error)
+	ConnectorRequestStatus(ctx context.Context, requestID string) (string, error)
+	ConsumeConnectorRequest(ctx context.Context, requestID string) (string, error)
 }

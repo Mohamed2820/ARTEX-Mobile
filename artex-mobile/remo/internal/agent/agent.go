@@ -9,6 +9,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/Mohamed2820/ARTEX-Mobile/artex-mobile/remo/internal/store"
@@ -31,6 +33,12 @@ type Agent struct {
 	// nothing runs (fail closed): anyone can sign up on Supabase, and a task is
 	// shell execution on this machine.
 	AllowedUsers []string
+	// Connectors enables vault connectors. Nil means steps that name a
+	// connector fail.
+	Connectors store.ConnectorStore
+	// ApprovalWait bounds how long a step waits for the owner (default 10m).
+	ApprovalWait time.Duration
+	ApprovalPoll time.Duration
 	Log          func(format string, args ...any)
 }
 
@@ -124,6 +132,15 @@ func (a *Agent) Execute(ctx context.Context, task *store.Task) error {
 		_ = a.Store.AppendEvent(ctx, task.ID, "log",
 			fmt.Sprintf("خطوة %d/%d: %s", i+1, len(payload.Steps), step.Run), nil)
 
+		if step.Connector != "" {
+			injected, cerr := a.connectorSecret(ctx, task, step)
+			if cerr != nil {
+				// Denied, expired or misconfigured: do not retry and re-ask.
+				return a.fail(ctx, task, cerr.Error())
+			}
+			step.Injected = injected
+		}
+
 		code, runErr := a.Runner.Run(ctx, step, func(kind, text string) {
 			_ = a.Store.AppendEvent(context.WithoutCancel(ctx), task.ID, kind, text, nil)
 		})
@@ -200,4 +217,62 @@ func (a *Agent) allowed(user string) bool {
 		}
 	}
 	return false
+}
+
+// connectorSecret asks the owner to approve this exact step, waits, and on
+// approval returns CONNECTOR_SECRET for this step only. The secret value is
+// read from ريمو's own environment by the approved secret_ref.
+func (a *Agent) connectorSecret(ctx context.Context, task *store.Task, step store.Step) (map[string]string, error) {
+	if a.Connectors == nil {
+		return nil, errors.New("الـ connectors مش متفعلة على ريمو")
+	}
+	action := "تشغيل الأمر: " + step.Run
+	id, err := a.Connectors.RequestConnectorUse(ctx, task.ID, step.Connector, action)
+	if err != nil {
+		return nil, fmt.Errorf("طلب الموافقة فشل: %w", err)
+	}
+	_ = a.Store.AppendEvent(ctx, task.ID, "status",
+		fmt.Sprintf("مستني موافقتك على استخدام «%s»", step.Connector), nil)
+
+	wait, poll := a.ApprovalWait, a.ApprovalPoll
+	if wait <= 0 {
+		wait = 10 * time.Minute
+	}
+	if poll <= 0 {
+		poll = 2 * time.Second
+	}
+	deadline := time.Now().Add(wait)
+	for {
+		st, err := a.Connectors.ConnectorRequestStatus(ctx, id)
+		if err != nil {
+			return nil, fmt.Errorf("حالة الطلب: %w", err)
+		}
+		switch st {
+		case "approved":
+			ref, err := a.Connectors.ConsumeConnectorRequest(ctx, id)
+			if err != nil {
+				return nil, fmt.Errorf("استهلاك الموافقة: %w", err)
+			}
+			if !strings.HasPrefix(ref, "CONNECTOR_") {
+				return nil, errors.New("الموافقة اتستهلكت أو اتلغت")
+			}
+			val := os.Getenv(ref)
+			if val == "" {
+				return nil, fmt.Errorf("السر %s مش موجود في Codespaces secrets", ref)
+			}
+			return map[string]string{"CONNECTOR_SECRET": val}, nil
+		case "denied":
+			return nil, errors.New("رفضت استخدام الـ connector")
+		case "expired", "used":
+			return nil, errors.New("طلب الموافقة انتهى")
+		}
+		if time.Now().After(deadline) {
+			return nil, errors.New("انتهت مهلة انتظار موافقتك")
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(poll):
+		}
+	}
 }

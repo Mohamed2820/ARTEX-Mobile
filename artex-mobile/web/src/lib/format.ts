@@ -43,12 +43,16 @@ export function formatDuration(seconds: number | null | undefined): string {
 }
 
 /** Turns the composer's textarea into the task payload ريمو executes. */
-export function buildPayload(stepsText: string): { steps: { run: string }[] } {
+export function buildPayload(stepsText: string): { steps: { run: string; connector?: string }[] } {
   const steps = stepsText
     .split('\n')
     .map((line) => line.trim())
     .filter((line) => line.length > 0 && !line.startsWith('#'))
-    .map((run) => ({ run }))
+    .map((line) => {
+      // "@github-main gh api user" = run with that connector (needs approval)
+      const m = /^@([\w.-]{1,60})\s+(.+)$/.exec(line)
+      return m ? { run: m[2], connector: m[1] } : { run: line }
+    })
   return { steps }
 }
 

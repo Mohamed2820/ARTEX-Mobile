@@ -145,3 +145,30 @@ func (p *PostgREST) RetryOrFail(ctx context.Context, taskID, reason string) (str
 	}, &out)
 	return out, err
 }
+
+func (p *PostgREST) RequestConnectorUse(ctx context.Context, taskID, connector, action string) (string, error) {
+	var id string
+	err := p.rpc(ctx, "request_connector_use", map[string]any{
+		"p_task": taskID, "p_connector_name": connector, "p_action": action,
+	}, &id)
+	return id, err
+}
+
+func (p *PostgREST) ConnectorRequestStatus(ctx context.Context, requestID string) (string, error) {
+	var st string
+	err := p.rpc(ctx, "connector_request_status", map[string]any{"p_id": requestID}, &st)
+	return st, err
+}
+
+// ConsumeConnectorRequest returns the secret_ref (env var name) exactly once,
+// or "" when the request is not approved/unexpired.
+func (p *PostgREST) ConsumeConnectorRequest(ctx context.Context, requestID string) (string, error) {
+	var ref *string
+	if err := p.rpc(ctx, "consume_connector_request", map[string]any{"p_id": requestID}, &ref); err != nil {
+		return "", err
+	}
+	if ref == nil {
+		return "", nil
+	}
+	return *ref, nil
+}

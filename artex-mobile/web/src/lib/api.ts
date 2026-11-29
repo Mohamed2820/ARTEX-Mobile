@@ -84,7 +84,7 @@ export async function createTask(input: {
   title: string
   goal: string
   runner: 'cloud' | 'phone'
-  steps: { run: string }[]
+  steps: { run: string; connector?: string }[]
 }): Promise<Task> {
   const { data: userData } = await supabase.auth.getUser()
   return unwrap(
@@ -206,4 +206,72 @@ export function subscribeToThread(threadId: string, onChange: () => void): () =>
   return () => {
     void supabase.removeChannel(channel)
   }
+}
+
+// ------------------------------------------------------------ connectors
+export interface Connector {
+  id: string
+  name: string
+  provider: string
+  secret_ref: string
+  scopes: string[]
+  enabled: boolean
+}
+
+export interface ConnectorRequest {
+  id: string
+  connector_id: string
+  action: string
+  status: 'pending' | 'approved' | 'denied' | 'expired' | 'used'
+  expires_at: string
+  created_at: string
+}
+
+export interface AuditRow {
+  id: number
+  event: string
+  detail: string
+  at: string
+}
+
+export const SECRET_REF_PATTERN = /^CONNECTOR_[A-Z0-9_]{1,56}$/
+
+export async function listConnectors(): Promise<Connector[]> {
+  return unwrap(await supabase.from('connectors').select('id,name,provider,secret_ref,scopes,enabled').order('created_at'))
+}
+
+export async function createConnector(c: { name: string; provider: string; secretRef: string; scopes: string[] }): Promise<void> {
+  if (!SECRET_REF_PATTERN.test(c.secretRef)) throw new Error('اسم السر لازم يبدأ بـ CONNECTOR_ وحروف كبيرة وأرقام و _ بس')
+  const res = await supabase.from('connectors').insert({ name: c.name, provider: c.provider, secret_ref: c.secretRef, scopes: c.scopes })
+  if (res.error) throw new Error(res.error.message)
+}
+
+export async function setConnectorEnabled(id: string, enabled: boolean): Promise<void> {
+  const res = await supabase.from('connectors').update({ enabled }).eq('id', id)
+  if (res.error) throw new Error(res.error.message)
+}
+
+export async function deleteConnector(id: string): Promise<void> {
+  const res = await supabase.from('connectors').delete().eq('id', id)
+  if (res.error) throw new Error(res.error.message)
+}
+
+export async function listPendingRequests(): Promise<ConnectorRequest[]> {
+  return unwrap(
+    await supabase
+      .from('connector_requests')
+      .select('id,connector_id,action,status,expires_at,created_at')
+      .eq('status', 'pending')
+      .gt('expires_at', new Date().toISOString())
+      .order('created_at'),
+  )
+}
+
+export async function decideRequest(id: string, approve: boolean): Promise<void> {
+  const res = await supabase.from('connector_requests').update({ status: approve ? 'approved' : 'denied' }).eq('id', id)
+  if (res.error) throw new Error(res.error.message)
+}
+
+export async function listAudit(): Promise<AuditRow[]> {
+  return unwrap(await supabase.from('connector_audit').select('id,event,detail,at').order('at', { ascending: false }).limit(30))
 }
