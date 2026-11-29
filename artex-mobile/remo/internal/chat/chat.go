@@ -13,8 +13,9 @@ import (
 
 // Message is one chat turn sent to the model.
 type Message struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
+	Role    string   `json:"role"`
+	Content string   `json:"content"`
+	Images  []string `json:"images,omitempty"` // data URLs; only sent when the model supports vision
 }
 
 // LLM streams a completion. onDelta receives text as it arrives; the full

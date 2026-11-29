@@ -171,6 +171,22 @@ export interface ChatMessage {
   content: string
   reply_status: 'pending' | 'working' | 'done' | 'failed' | null
   created_at: string
+  attachments?: Attachment[]
+}
+
+export interface Attachment {
+  kind: 'image'
+  name: string
+  dataUrl: string
+}
+
+const DEFAULT_PROJECT_NAME = 'المحادثات'
+
+// The chat is the home screen, so it needs a project to live in. Reuse the
+// default one, else the newest project, else create it.
+export async function getChatProject(): Promise<Project> {
+  const all = await listProjects()
+  return all.find((p) => p.name === DEFAULT_PROJECT_NAME) ?? all[0] ?? (await createProject(DEFAULT_PROJECT_NAME, 'محادثات ARTEX'))
 }
 
 export async function listThreads(projectId: string): Promise<Thread[]> {
@@ -187,15 +203,15 @@ export async function createThread(projectId: string, title: string): Promise<Th
 
 export async function listMessages(threadId: string): Promise<ChatMessage[]> {
   return unwrap(
-    await supabase.from('messages').select('id,thread_id,role,content,reply_status,created_at').eq('thread_id', threadId).order('created_at').limit(500),
+    await supabase.from('messages').select('id,thread_id,role,content,reply_status,created_at,attachments').eq('thread_id', threadId).order('created_at').limit(500),
   )
 }
 
-export async function sendMessage(threadId: string, content: string): Promise<void> {
+export async function sendMessage(threadId: string, content: string, attachments: Attachment[] = []): Promise<void> {
   const { data: userData } = await supabase.auth.getUser()
   const res = await supabase
     .from('messages')
-    .insert({ thread_id: threadId, role: 'user', content, reply_status: 'pending', user_id: userData.user?.id ?? null })
+    .insert({ thread_id: threadId, role: 'user', content, reply_status: 'pending', user_id: userData.user?.id ?? null, attachments })
   if (res.error) throw new Error(res.error.message)
 }
 

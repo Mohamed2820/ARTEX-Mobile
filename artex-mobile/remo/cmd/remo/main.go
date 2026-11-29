@@ -62,7 +62,9 @@ func main() {
 
 	var llm chat.LLM
 	if u, m := os.Getenv("LLM_BASE_URL"), os.Getenv("LLM_MODEL"); u != "" && m != "" {
-		llm = chat.NewOpenAI(u, os.Getenv("LLM_API_KEY"), m)
+		o := chat.NewOpenAI(u, os.Getenv("LLM_API_KEY"), m)
+		o.Vision = os.Getenv("LLM_VISION") == "1"
+		llm = o
 		log.Printf("شات: النموذج %s", m)
 	} else {
 		log.Print("شات: LLM_BASE_URL/LLM_MODEL مش متظبطين، الرد هيبقى رسالة توضيح")

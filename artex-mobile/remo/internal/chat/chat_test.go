@@ -171,3 +171,15 @@ func TestOpenAIStreamParsing(t *testing.T) {
 		t.Fatalf("err=%v", err)
 	}
 }
+
+func TestToWireImages(t *testing.T) {
+	msgs := []Message{{Role: "user", Content: "ما هذا؟", Images: []string{"data:image/jpeg;base64,AAA"}}}
+	b, _ := json.Marshal(toWire(msgs, true))
+	if !strings.Contains(string(b), `"image_url"`) || strings.Contains(string(b), `"images"`) {
+		t.Fatalf("vision wire: %s", b)
+	}
+	b, _ = json.Marshal(toWire(msgs, false))
+	if strings.Contains(string(b), "image_url") || strings.Contains(string(b), "base64") {
+		t.Fatalf("no-vision wire leaks image: %s", b)
+	}
+}

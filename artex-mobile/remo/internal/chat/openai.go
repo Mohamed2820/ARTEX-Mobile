@@ -19,6 +19,40 @@ type OpenAI struct {
 	APIKey  string
 	Model   string
 	Client  *http.Client
+	Vision  bool // model accepts image_url parts (LLM_VISION=1)
+}
+
+type wirePart struct {
+	Type     string         `json:"type"`
+	Text     string         `json:"text,omitempty"`
+	ImageURL map[string]any `json:"image_url,omitempty"`
+}
+
+type wireMsg struct {
+	Role    string `json:"role"`
+	Content any    `json:"content"`
+}
+
+// toWire converts messages to the OpenAI wire format. Images become image_url
+// parts when the model supports vision; otherwise a short note replaces them.
+func toWire(msgs []Message, vision bool) []wireMsg {
+	out := make([]wireMsg, 0, len(msgs))
+	for _, m := range msgs {
+		if len(m.Images) == 0 {
+			out = append(out, wireMsg{Role: m.Role, Content: m.Content})
+			continue
+		}
+		if !vision {
+			out = append(out, wireMsg{Role: m.Role, Content: m.Content + "\n[المستخدم أرفق صورة، والنموذج الحالي مش بيدعم الرؤية]"})
+			continue
+		}
+		parts := []wirePart{{Type: "text", Text: m.Content}}
+		for _, u := range m.Images {
+			parts = append(parts, wirePart{Type: "image_url", ImageURL: map[string]any{"url": u}})
+		}
+		out = append(out, wireMsg{Role: m.Role, Content: parts})
+	}
+	return out
 }
 
 func NewOpenAI(baseURL, key, model string) *OpenAI {
@@ -29,7 +63,7 @@ func NewOpenAI(baseURL, key, model string) *OpenAI {
 }
 
 func (o *OpenAI) Complete(ctx context.Context, msgs []Message, onDelta func(string)) (string, error) {
-	body, _ := json.Marshal(map[string]any{"model": o.Model, "messages": msgs, "stream": true})
+	body, _ := json.Marshal(map[string]any{"model": o.Model, "messages": toWire(msgs, o.Vision), "stream": true})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, o.BaseURL+"/chat/completions", bytes.NewReader(body))
 	if err != nil {
 		return "", err

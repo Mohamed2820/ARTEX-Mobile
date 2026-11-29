@@ -53,3 +53,9 @@
 `user_msg_insert=ok; assistant_insert_blocked=ok; user_claim_blocked=ok; user_msg_update_blocked=ok; claim_chat=true/working; second_claim_rows=0; ctx_msgs=2 mem=1; final_status=done; bad_secret_ref_blocked=ok; status_pending=pending; consume_unapproved=null; other_user_approve_rows=0; owner_approve_rows=1; owner_set_used_blocked=ok; owner_edit_action_blocked=ok; consume1=CONNECTOR_GH; consume2=null; consume_denied=null; audit_rows=6; anon_tasks_blocked=ok`
 يعني: المحادثة (claim/streaming/ذاكرة/finish) وخزنة الموصلات (موافقة لمرة واحدة، رفض، عزل بين المستخدمين، سجل تدقيق) والصلاحيات شغالة على الداتا الحقيقية.
 **غير مؤكد لسه**: طبقة HTTP بتاعة ريمو مع مفاتيح sb_secret الجديدة، ومحادثة حقيقية بموديل Qwen (مستني المفتاح).
+
+## الشات كشاشة رئيسية (29 نوفمبر، 7:35 م)
+بطلب من Mohamed: الموقع بيفتح على شات زي ChatGPT (خانة تحت + زر إرسال، قايمة محادثات سابقة، المهام والذاكرة والخزنة في القايمة).
+المرفقات: صور (بتتصغّر في المتصفح ≤1280px وبتتحفظ مع الرسالة، ميجريشن 0009 اتطبقت)، وملفات نص/كود ≤100KB بتتدمج في الرسالة. PDF/Word **مش مدعومين** لسه.
+الصوت: إدخال بـ Web Speech API (ar-EG) وقراءة الردود بـ speechSynthesis. **غير مؤكد** على موبايلك لحد ما تتجرب (بيعتمد على المتصفح).
+الرؤية: ريمو بيبعت الصور للنموذج بس لما LLM_VISION=1 (لازم موديل رؤية)، غير كده بيبلّغ إن الموديل مش بيدعم الصور. **غير مؤكد** لحد ما يتجرب مع Qwen.
