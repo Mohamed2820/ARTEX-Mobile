@@ -164,3 +164,14 @@ button { font: inherit; cursor: pointer; }
 .event.status { border-color: var(--accent); }
 .event.err { border-color: var(--err); }
 .event.checkpoint { border-color: var(--warn); }
+
+/* chat */
+.chat .messages { display: flex; flex-direction: column; gap: 10px; padding: 8px 0 90px; }
+.bubble { max-width: 88%; padding: 10px 14px; border-radius: var(--radius); white-space: pre-wrap; word-break: break-word; }
+.bubble p { margin: 0 0 6px; }
+.bubble.mine { align-self: flex-start; background: var(--panel-2); border: 1px solid var(--line); }
+.bubble.theirs { align-self: flex-end; background: var(--panel); border: 1px solid var(--line); }
+.bubble pre { overflow-x: auto; background: #0a0d12; padding: 10px; border-radius: 10px; margin: 6px 0; }
+.thread-bar { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.composer { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 10px 0; background: var(--bg); }
+.composer textarea { flex: 1; }

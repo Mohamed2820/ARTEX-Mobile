@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Mohamed2820/ARTEX-Mobile/artex-mobile/remo/internal/agent"
+	"github.com/Mohamed2820/ARTEX-Mobile/artex-mobile/remo/internal/chat"
 	"github.com/Mohamed2820/ARTEX-Mobile/artex-mobile/remo/internal/runner"
 	"github.com/Mohamed2820/ARTEX-Mobile/artex-mobile/remo/internal/store"
 )
@@ -43,8 +44,9 @@ func main() {
 		id = "remo-" + host
 	}
 
+	pg := store.New(baseURL, key)
 	a := &agent.Agent{
-		Store:        store.New(baseURL, key),
+		Store:        pg,
 		Runner:       runner.Shell{DefaultTimeout: durationEnv("REMO_STEP_TIMEOUT_SECONDS", 30*time.Minute)},
 		ID:           id,
 		Lease:        durationEnv("REMO_LEASE_SECONDS", 2*time.Minute),
@@ -57,6 +59,19 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	var llm chat.LLM
+	if u, m := os.Getenv("LLM_BASE_URL"), os.Getenv("LLM_MODEL"); u != "" && m != "" {
+		llm = chat.NewOpenAI(u, os.Getenv("LLM_API_KEY"), m)
+		log.Printf("شات: النموذج %s", m)
+	} else {
+		log.Print("شات: LLM_BASE_URL/LLM_MODEL مش متظبطين، الرد هيبقى رسالة توضيح")
+	}
+	cw := &chat.Worker{
+		Store: store.ChatStore{P: pg}, LLM: llm, AgentID: id,
+		AllowedUsers: a.AllowedUsers, Poll: a.Poll,
+		Log: func(format string, args ...any) { log.Printf(format, args...) },
+	}
+
 	log.Printf("ريمو شغال · id=%s · runners=%v", a.ID, a.Runners)
 
 	if os.Getenv("REMO_ONCE") == "1" {
@@ -67,6 +82,8 @@ func main() {
 		fmt.Printf("handled=%v\n", handled)
 		return
 	}
+
+	go cw.Loop(ctx)
 
 	if err := a.Loop(ctx); err != nil {
 		log.Fatalf("خطأ: %v", err)

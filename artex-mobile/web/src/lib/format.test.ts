@@ -80,3 +80,23 @@ describe('eventTone', () => {
     expect(eventTone('whatever')).toBe('log')
   })
 })
+
+import { splitBlocks } from './format'
+
+describe('splitBlocks', () => {
+  it('separates text and fenced code', () => {
+    const b = splitBlocks('قبل\n```go\nfmt.Println(1)\n```\nبعد')
+    expect(b).toEqual([
+      { kind: 'text', text: 'قبل' },
+      { kind: 'code', text: 'fmt.Println(1)', lang: 'go' },
+      { kind: 'text', text: 'بعد' },
+    ])
+  })
+  it('keeps an unfinished fence while streaming', () => {
+    const b = splitBlocks('x\n```js\nlet a')
+    expect(b[1]).toEqual({ kind: 'code', text: 'let a', lang: 'js' })
+  })
+  it('treats html as plain text', () => {
+    expect(splitBlocks('<img src=x onerror=alert(1)>')).toEqual([{ kind: 'text', text: '<img src=x onerror=alert(1)>' }])
+  })
+})

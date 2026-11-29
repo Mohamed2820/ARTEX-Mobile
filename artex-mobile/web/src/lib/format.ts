@@ -83,3 +83,27 @@ export function eventTone(kind: string): 'status' | 'out' | 'err' | 'checkpoint'
   if (kind === 'checkpoint') return 'checkpoint'
   return 'log'
 }
+
+export type Block = { kind: 'text' | 'code'; text: string; lang?: string }
+
+/** Splits chat text into paragraphs and ``` code fences. Rendering stays in
+ *  React (no innerHTML), so model output can never inject markup. */
+export function splitBlocks(input: string): Block[] {
+  const blocks: Block[] = []
+  const re = /```([\w+-]*)\n?([\s\S]*?)(```|$)/g
+  let last = 0
+  let m: RegExpExecArray | null
+  while ((m = re.exec(input)) !== null) {
+    if (m.index > last) pushText(blocks, input.slice(last, m.index))
+    blocks.push({ kind: 'code', text: m[2].replace(/\n$/, ''), lang: m[1] || undefined })
+    last = m.index + m[0].length
+    if (m[0].length === 0) re.lastIndex++
+  }
+  if (last < input.length) pushText(blocks, input.slice(last))
+  return blocks
+}
+
+function pushText(blocks: Block[], text: string) {
+  const t = text.trim()
+  if (t) blocks.push({ kind: 'text', text: t })
+}

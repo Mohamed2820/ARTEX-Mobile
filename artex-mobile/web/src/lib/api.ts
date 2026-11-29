@@ -154,3 +154,56 @@ export async function addMemory(projectId: string, key: string, text: string): P
 export async function listRemoAgents(): Promise<RemoAgent[]> {
   return unwrap(await supabase.from('remo_agents').select('id,name,host,last_seen_at,online'))
 }
+
+// ------------------------------------------------------------------ chat
+export interface Thread {
+  id: string
+  project_id: string
+  title: string
+  updated_at: string
+}
+
+export interface ChatMessage {
+  id: string
+  thread_id: string
+  role: 'user' | 'assistant' | 'system' | 'tool'
+  content: string
+  reply_status: 'pending' | 'working' | 'done' | 'failed' | null
+  created_at: string
+}
+
+export async function listThreads(projectId: string): Promise<Thread[]> {
+  return unwrap(
+    await supabase.from('threads').select('id,project_id,title,updated_at').eq('project_id', projectId).order('updated_at', { ascending: false }).limit(50),
+  )
+}
+
+export async function createThread(projectId: string, title: string): Promise<Thread> {
+  return unwrap(
+    await supabase.from('threads').insert({ project_id: projectId, title: title.slice(0, 80) || 'محادثة جديدة' }).select('id,project_id,title,updated_at').single(),
+  )
+}
+
+export async function listMessages(threadId: string): Promise<ChatMessage[]> {
+  return unwrap(
+    await supabase.from('messages').select('id,thread_id,role,content,reply_status,created_at').eq('thread_id', threadId).order('created_at').limit(500),
+  )
+}
+
+export async function sendMessage(threadId: string, content: string): Promise<void> {
+  const { data: userData } = await supabase.auth.getUser()
+  const res = await supabase
+    .from('messages')
+    .insert({ thread_id: threadId, role: 'user', content, reply_status: 'pending', user_id: userData.user?.id ?? null })
+  if (res.error) throw new Error(res.error.message)
+}
+
+export function subscribeToThread(threadId: string, onChange: () => void): () => void {
+  const channel = supabase
+    .channel(`thread-${threadId}`)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'messages', filter: `thread_id=eq.${threadId}` }, onChange)
+    .subscribe()
+  return () => {
+    void supabase.removeChannel(channel)
+  }
+}

@@ -7,12 +7,14 @@ import Projects from './screens/Projects'
 import ProjectView from './screens/ProjectView'
 import TaskView from './screens/TaskView'
 import MemoryView from './screens/MemoryView'
+import Chat from './screens/Chat'
 
 type Route =
   | { name: 'projects' }
   | { name: 'project'; project: Project }
   | { name: 'task'; taskId: string; project: Project }
   | { name: 'memory'; project: Project }
+  | { name: 'chat'; project: Project }
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null)
@@ -47,10 +49,14 @@ export default function App() {
             project={route.project}
             onOpenTask={(task: Task) => setRoute({ name: 'task', taskId: task.id, project: route.project })}
             onOpenMemory={() => setRoute({ name: 'memory', project: route.project })}
+            onOpenChat={() => setRoute({ name: 'chat', project: route.project })}
           />
         )}
         {route.name === 'task' && (
           <TaskView taskId={route.taskId} onBack={() => setRoute({ name: 'project', project: route.project })} />
+        )}
+        {route.name === 'chat' && (
+          <Chat project={route.project} onBack={() => setRoute({ name: 'project', project: route.project })} />
         )}
         {route.name === 'memory' && (
           <MemoryView project={route.project} onBack={() => setRoute({ name: 'project', project: route.project })} />

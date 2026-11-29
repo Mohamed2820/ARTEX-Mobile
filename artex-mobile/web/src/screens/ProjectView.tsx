@@ -6,10 +6,12 @@ export default function ProjectView({
   project,
   onOpenTask,
   onOpenMemory,
+  onOpenChat,
 }: {
   project: Project
   onOpenTask: (task: Task) => void
   onOpenMemory: () => void
+  onOpenChat: () => void
 }) {
   const [tasks, setTasks] = useState<Task[]>([])
   const [agents, setAgents] = useState<RemoAgent[]>([])
@@ -59,6 +61,7 @@ export default function ProjectView({
     <div className="screen">
       <div className="project-head">
         <h2>{project.name}</h2>
+        <button className="link" onClick={onOpenChat}>المحادثة</button>
         <button className="link" onClick={onOpenMemory}>الذاكرة</button>
       </div>
 
