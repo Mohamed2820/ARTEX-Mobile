@@ -350,7 +350,10 @@ func webFeed(ctx context.Context, raw string) (string, error) {
 		return "", fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 	var d rssDoc
-	if err := xml.NewDecoder(io.LimitReader(resp.Body, 3<<20)).Decode(&d); err != nil {
+	dec := xml.NewDecoder(io.LimitReader(resp.Body, 3<<20))
+	dec.Strict = false
+	dec.Entity = xml.HTMLEntity
+	if err := dec.Decode(&d); err != nil {
 		return "", err
 	}
 	var sb strings.Builder
