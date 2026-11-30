@@ -111,14 +111,16 @@ func (o *OpenAI) Complete(ctx context.Context, msgs []Message, onDelta func(stri
 		var chunk struct {
 			Choices []struct {
 				Delta struct {
-					Content string `json:"content"`
+					// Some backends stream a numeric token as a bare JSON number,
+					// which a string field silently drops.
+					Content json.RawMessage `json:"content"`
 				} `json:"delta"`
 			} `json:"choices"`
 		}
 		if json.Unmarshal([]byte(data), &chunk) != nil || len(chunk.Choices) == 0 {
 			continue
 		}
-		if d := chunk.Choices[0].Delta.Content; d != "" {
+		if d := rawText(chunk.Choices[0].Delta.Content); d != "" {
 			full.WriteString(d)
 			if onDelta != nil {
 				onDelta(d)
@@ -259,4 +261,20 @@ func (o *OpenAI) cfRun(ctx context.Context, prompt, img string, temp, penalty fl
 		return "", fmt.Errorf("vision API: empty reply")
 	}
 	return text, nil
+}
+
+// rawText turns a streamed content value into text: a JSON string is decoded,
+// a bare number or other literal is kept as written, null is empty.
+func rawText(r json.RawMessage) string {
+	t := strings.TrimSpace(string(r))
+	if t == "" || t == "null" {
+		return ""
+	}
+	if strings.HasPrefix(t, "\"") {
+		var s string
+		if json.Unmarshal(r, &s) == nil {
+			return s
+		}
+	}
+	return t
 }

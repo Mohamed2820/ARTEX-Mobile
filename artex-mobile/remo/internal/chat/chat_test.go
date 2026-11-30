@@ -307,3 +307,11 @@ func TestWebSafety(t *testing.T) {
 		t.Errorf("htmlToText: %q", got)
 	}
 }
+
+func TestRawText(t *testing.T) {
+	for in, want := range map[string]string{`"أهلا"`: "أهلا", `20`: "20", `50.35`: "50.35", `null`: "", ``: ""} {
+		if got := rawText(json.RawMessage(in)); got != want {
+			t.Errorf("rawText(%q)=%q want %q", in, got, want)
+		}
+	}
+}
