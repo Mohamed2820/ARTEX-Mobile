@@ -221,7 +221,15 @@ func buildMessages(c Context) []Message {
 		}
 	}
 	out := []Message{{Role: "system", Content: sys.String()}}
-	return append(out, c.Messages...)
+	// A looping reply already stored in the thread would teach the model to
+	// loop again, so it is replaced by a short marker before it is sent back.
+	for _, m := range c.Messages {
+		if m.Role == "assistant" && degenerate(m.Content) {
+			m.Content = "[رد تالف اتحذف]"
+		}
+		out = append(out, m)
+	}
+	return out
 }
 
 const extractPrompt = `من الرسالة والرد التاليين، استخرج حقائق دايمة ومفيدة عن المستخدم أو المشروع تستحق التذكر لاحقاً (تفضيلات، قرارات، أسماء، قواعد). متخترعش أي حاجة. لو مفيش، رجّع [].

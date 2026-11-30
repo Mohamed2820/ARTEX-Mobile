@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // OpenAI talks to any OpenAI-compatible /chat/completions endpoint
@@ -130,22 +131,59 @@ func (o *OpenAI) Complete(ctx context.Context, msgs []Message, onDelta func(stri
 	return full.String(), nil
 }
 
+// degenerate reports whether a model reply is a runaway loop: a wall of
+// symbols, or the same line over and over. Small vision models do this when
+// the prompt is a long flattened transcript.
+func degenerate(s string) bool {
+	t := strings.TrimSpace(s)
+	r := []rune(t)
+	if len(r) < 30 {
+		return false
+	}
+	letters, solid := 0, 0
+	for _, c := range r {
+		if c == ' ' || c == '\n' || c == '\t' {
+			continue
+		}
+		solid++
+		if unicode.IsLetter(c) || unicode.IsDigit(c) {
+			letters++
+		}
+	}
+	if solid > 0 && float64(letters)/float64(solid) < 0.3 {
+		return true
+	}
+	lines := strings.Split(t, "\n")
+	if len(lines) >= 4 {
+		seen := map[string]bool{}
+		for _, l := range lines {
+			seen[strings.TrimSpace(l)] = true
+		}
+		if len(seen)*3 <= len(lines) {
+			return true
+		}
+	}
+	return false
+}
+
+const visionFailReply = "مش قادر أقرا الصورة دي بشكل موثوق دلوقتي، نموذج الصور رجّع كلام مكرر. جرّب تبعتها تاني أو تقصّها على الجزء المهم، أو قولي إيه اللي فيها وأنا أكمل معاك."
+
 // completeCFVision uses Cloudflare Workers AI's native endpoint for image
 // requests: the OpenAI-compatible route rejects image parts for the Llama
 // vision model ("Unable to add image..."), while /ai/run takes prompt + image
 // (raw base64) and works. Non-streaming; the whole reply goes out as one delta.
+//
+// The prompt is only a short instruction plus the user's latest question. A
+// flattened transcript of the whole chat made the model echo the question or
+// print a wall of asterisks, so a looping reply is retried once with a plainer
+// prompt and a stronger repetition penalty, and never returned as an answer.
 func (o *OpenAI) completeCFVision(ctx context.Context, msgs []Message, onDelta func(string)) (string, error) {
-	var prompt strings.Builder
-	img := ""
+	img, q := "", ""
 	for _, m := range msgs {
-		switch m.Role {
-		case "system":
-			prompt.WriteString(m.Content + "\n\n")
-		case "assistant":
-			prompt.WriteString("المساعد: " + m.Content + "\n")
-		default:
-			prompt.WriteString("المستخدم: " + m.Content + "\n")
+		if m.Role != "user" {
+			continue
 		}
+		q = m.Content
 		if len(m.Images) > 0 {
 			u := m.Images[len(m.Images)-1]
 			if i := strings.Index(u, "base64,"); i >= 0 {
@@ -154,9 +192,43 @@ func (o *OpenAI) completeCFVision(ctx context.Context, msgs []Message, onDelta f
 			img = u
 		}
 	}
-	prompt.WriteString("المساعد:")
+	q = strings.TrimSpace(q)
+	if len([]rune(q)) > 1500 {
+		q = string([]rune(q)[:1500])
+	}
+	attempts := []struct {
+		prompt  string
+		temp    float64
+		penalty float64
+	}{
+		{"أنت ARTEX، مساعد ودود. بص على الصورة وجاوب على السؤال بالعربي المصري في جمل قصيرة وواضحة، من غير ما تكرر السؤال.\n\nالسؤال: " + q, 0.4, 1.3},
+		{"Look carefully at the image and answer the question in Egyptian Arabic, in two or three short sentences. Do not repeat the question.\n\nQuestion: " + q, 0.6, 1.5},
+	}
+	for _, a := range attempts {
+		text, err := o.cfRun(ctx, a.prompt, img, a.temp, a.penalty)
+		if err != nil {
+			return "", err
+		}
+		if degenerate(text) {
+			continue
+		}
+		if onDelta != nil {
+			onDelta(text)
+		}
+		return text, nil
+	}
+	if onDelta != nil {
+		onDelta(visionFailReply)
+	}
+	return visionFailReply, nil
+}
+
+func (o *OpenAI) cfRun(ctx context.Context, prompt, img string, temp, penalty float64) (string, error) {
 	native := strings.TrimSuffix(o.BaseURL, "/v1") + "/run/" + o.VisionModel
-	body, _ := json.Marshal(map[string]any{"prompt": prompt.String(), "image": img, "max_tokens": 1024})
+	body, _ := json.Marshal(map[string]any{
+		"prompt": prompt, "image": img, "max_tokens": 500,
+		"temperature": temp, "repetition_penalty": penalty,
+	})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, native, bytes.NewReader(body))
 	if err != nil {
 		return "", err
@@ -185,9 +257,6 @@ func (o *OpenAI) completeCFVision(ctx context.Context, msgs []Message, onDelta f
 	text := strings.TrimSpace(out.Result.Response)
 	if text == "" {
 		return "", fmt.Errorf("vision API: empty reply")
-	}
-	if onDelta != nil {
-		onDelta(text)
 	}
 	return text, nil
 }

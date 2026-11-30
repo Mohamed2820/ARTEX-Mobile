@@ -278,3 +278,18 @@ func TestCleanStepLineDropsHeadersAndProse(t *testing.T) {
 		}
 	}
 }
+
+func TestDegenerate(t *testing.T) {
+	wall := strings.Repeat("*   *   *   *   *   *   *   *\n", 12)
+	echo := strings.Repeat("*   ممكن تقولي كام تطبيق ظاهر فى الصورة دي\n", 9)
+	for name, s := range map[string]string{"asterisks": wall, "echo": echo} {
+		if !degenerate(s) {
+			t.Errorf("%s should be degenerate", name)
+		}
+	}
+	for _, s := range []string{"ظاهر في الصورة 12 تطبيق، زي واتساب وجيميل وكروم.", "تمام", "أول سطر\nتاني سطر\nتالت سطر\nرابع سطر"} {
+		if degenerate(s) {
+			t.Errorf("%q should be fine", s)
+		}
+	}
+}
