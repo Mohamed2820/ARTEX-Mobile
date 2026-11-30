@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os/exec"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -372,6 +373,36 @@ func (w *Worker) plan(ctx context.Context, userText string) taskPlan {
 	}
 	w.logf("planner raw: %s", short(out, 300))
 
+	p := parsePlan(out)
+	if p.Task && len(p.Steps) == 0 {
+		// The model said "yes" but wrote no steps: ask once more, harder. Small
+		// models drift on format, and a dropped plan looks like a refusal.
+		out, err = w.LLM.Complete(ctx, []Message{
+			{Role: "system", Content: sys + "\n\nملاحظة: المرة اللي فاتت مكتبتش خطوات. اكتب كل خطوة في سطر لوحده يبدأ بـ - تحت STEPS:، من غير شرح."},
+			{Role: "user", Content: userText},
+		}, func(string) {})
+		if err == nil {
+			p = parsePlan(out)
+			w.logf("planner retry: task=%v steps=%d", p.Task, len(p.Steps))
+		}
+	}
+	if !p.Task || len(p.Steps) == 0 {
+		w.logf("planner: no task (task=%v steps=%d)", p.Task, len(p.Steps))
+		return none
+	}
+	if strings.TrimSpace(p.Title) == "" {
+		p.Title = short(strings.TrimSpace(userText), 80)
+	}
+	if p.Estimate <= 0 {
+		p.Estimate = 2 * len(p.Steps)
+	}
+	return p
+}
+
+// parsePlan reads the planner's line format. It is deliberately tolerant:
+// small models write "- cmd", "* cmd", "1. cmd" or a bare command, and a
+// strict parser turns a real plan into a refusal.
+func parsePlan(out string) taskPlan {
 	var p taskPlan
 	inSteps := false
 	for _, line := range strings.Split(out, "\n") {
@@ -387,24 +418,62 @@ func (w *Worker) plan(ctx context.Context, userText string) taskPlan {
 			fmt.Sscanf(strings.TrimSpace(l[len("ESTIMATE:"):]), "%d", &p.Estimate)
 		case strings.HasPrefix(up, "STEPS:"):
 			inSteps = true
-		case inSteps && (strings.HasPrefix(l, "-") || strings.HasPrefix(l, "*")):
-			step := strings.TrimSpace(strings.TrimLeft(l, "-*• "))
-			if step != "" {
+		case inSteps:
+			if step := cleanStepLine(l); step != "" {
 				p.Steps = append(p.Steps, step)
 			}
 		}
 	}
-	if !p.Task || len(p.Steps) == 0 {
-		w.logf("planner: no task (task=%v steps=%d)", p.Task, len(p.Steps))
-		return none
-	}
-	if strings.TrimSpace(p.Title) == "" {
-		p.Title = short(strings.TrimSpace(userText), 80)
-	}
-	if p.Estimate <= 0 {
-		p.Estimate = 2 * len(p.Steps)
-	}
 	return p
+}
+
+var numberedStep = regexp.MustCompile(`^\d+[.)]\s*`)
+
+// commandHeads are how a bare line (no bullet) still reads as a command.
+var commandHeads = []string{
+	"git ", "ls", "cd ", "cat ", "grep ", "rg ", "sed ", "python3", "python ", "go ",
+	"npm ", "npx ", "bash ", "sh ", "make", "gradle", "./", "node ", "curl ", "find ",
+	"wc ", "head ", "tail ", "awk ", "jq ", "cp ", "mv ", "mkdir ", "touch ", "chmod ",
+	"echo ", "test ", "pwd", "env ", "java ", "javac ", "adb ", "zip ", "unzip ", "tar ",
+}
+
+func looksLikeCommand(l string) bool {
+	low := strings.ToLower(l)
+	for _, h := range commandHeads {
+		if strings.HasPrefix(low, h) {
+			return true
+		}
+	}
+	return false
+}
+
+// cleanStepLine turns one planner line into a command, or "" when the line is
+// a header, a code fence or prose.
+func cleanStepLine(l string) string {
+	raw := strings.TrimSpace(l)
+	if raw == "" || strings.HasPrefix(raw, "```") {
+		return ""
+	}
+	up := strings.ToUpper(raw)
+	for _, h := range []string{"TASK:", "TITLE:", "ESTIMATE:", "STEPS:"} {
+		if strings.HasPrefix(up, h) {
+			return ""
+		}
+	}
+	bulleted := strings.HasPrefix(raw, "-") || strings.HasPrefix(raw, "*") || strings.HasPrefix(raw, "•")
+	s := strings.TrimLeft(raw, "-*• \t")
+	if m := numberedStep.FindString(s); m != "" {
+		s = strings.TrimSpace(s[len(m):])
+		bulleted = true
+	}
+	s = strings.Trim(s, "` \t")
+	if s == "" {
+		return ""
+	}
+	if bulleted || looksLikeCommand(s) {
+		return s
+	}
+	return ""
 }
 
 // startedReply is the message ARTEX posts when a real task starts: the

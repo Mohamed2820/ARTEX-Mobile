@@ -257,3 +257,24 @@ func TestRepoContextEmptyWithoutDir(t *testing.T) {
 		t.Fatalf("no RepoDir must give empty context, got %q", got)
 	}
 }
+
+// A small model drifts on format; a numbered or bare list is still a plan.
+func TestParsePlanAcceptsNumberedAndBareSteps(t *testing.T) {
+	out := "TASK: yes\nTITLE: فحص المستودع\nESTIMATE: 3\nSTEPS:\n1. git status --short\n2) ls -1 | wc -l\n```\n- echo done\nشرح زيادة"
+	p := parsePlan(out)
+	if !p.Task || p.Title != "فحص المستودع" || p.Estimate != 3 {
+		t.Fatalf("header parse: %#v", p)
+	}
+	want := []string{"git status --short", "ls -1 | wc -l", "echo done"}
+	if strings.Join(p.Steps, "|") != strings.Join(want, "|") {
+		t.Fatalf("steps = %v, want %v", p.Steps, want)
+	}
+}
+
+func TestCleanStepLineDropsHeadersAndProse(t *testing.T) {
+	for _, line := range []string{"TASK: yes", "STEPS:", "```bash", "الخطوات كالتالي:"} {
+		if got := cleanStepLine(line); got != "" {
+			t.Fatalf("%q parsed as step %q", line, got)
+		}
+	}
+}
