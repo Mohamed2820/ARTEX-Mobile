@@ -49,6 +49,9 @@ export default function Chat({ project, onNav, onSignOut }: { project: Project; 
   const [listening, setListening] = useState(false)
   const [voiceOut, setVoiceOut] = useState(() => localStorage.getItem('artex_voice_out') === '1')
   const endRef = useRef<HTMLDivElement>(null)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const stickRef = useRef(true) // true while the reader is at the bottom
+  const lastSigRef = useRef('')
   const fileRef = useRef<HTMLInputElement>(null)
   const recRef = useRef<{ stop(): void } | null>(null)
   const spokenRef = useRef<string | null>(null)
@@ -77,7 +80,15 @@ export default function Chat({ project, onNav, onSignOut }: { project: Project; 
   }, [threadId, load])
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth' })
+    // Follow new text only when the reader is already at the bottom and something
+    // actually changed. The list is re-fetched every 3 seconds; scrolling on each
+    // fetch threw the reader back to the end whenever they scrolled up.
+    const tail = messages[messages.length - 1]
+    const sig = tail ? `${messages.length}:${tail.id}:${tail.content.length}:${tail.reply_status ?? ''}` : ''
+    const changed = sig !== lastSigRef.current
+    lastSigRef.current = sig
+    const box = scrollRef.current
+    if (changed && stickRef.current && box) box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' })
     // read a finished assistant reply aloud (only replies that arrive after the screen opened)
     const last = messages[messages.length - 1]
     if (!last) return
@@ -163,6 +174,7 @@ export default function Chat({ project, onNav, onSignOut }: { project: Project; 
         setThreadId(t.id)
         id = t.id
       }
+      stickRef.current = true
       await sendMessage(id, content.slice(0, 20000), images)
       setText('')
       setImages([])
@@ -184,6 +196,8 @@ export default function Chat({ project, onNav, onSignOut }: { project: Project; 
   }
 
   function openThread(id: string | null) {
+    stickRef.current = true
+    lastSigRef.current = ''
     setThreadId(id)
     setMessages([])
     setMenu(false)
@@ -224,7 +238,14 @@ export default function Chat({ project, onNav, onSignOut }: { project: Project; 
         </div>
       )}
 
-      <div className="gpt-messages">
+      <div
+        className="gpt-messages"
+        ref={scrollRef}
+        onScroll={(e) => {
+          const el = e.currentTarget
+          stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120
+        }}
+      >
         {messages.map((m) => <Bubble key={m.id} m={m} />)}
         {messages.length === 0 && (
           <div className="gpt-empty">
