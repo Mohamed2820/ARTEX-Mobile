@@ -101,7 +101,7 @@ export default function ProjectView({
           <input value={goal} onChange={(e) => setGoal(e.target.value)} maxLength={300} />
         </label>
         <label>
-          الخطوات (كل سطر أمر. للأوامر اللي محتاجة حساب: @اسم-الconnector أمر، وهتوافق عليها لوحدها)
+          الخطوات (كل سطر أمر. للأوامر اللي محتاجة حساب: @اسم-الconnector أمر، وهتستنى موافقتك على كل أمر)
           <textarea
             value={stepsText}
             onChange={(e) => setStepsText(e.target.value)}
