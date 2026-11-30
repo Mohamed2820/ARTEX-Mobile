@@ -15,13 +15,12 @@ import (
 // OpenAI talks to any OpenAI-compatible /chat/completions endpoint
 // (Groq, OpenRouter, Together, Ollama, ...). The caller picks the provider.
 type OpenAI struct {
-	BaseURL string // e.g. https://api.example.com/v1
-	APIKey  string
-	Model   string
-	Client  *http.Client
-	Vision  bool // model accepts image_url parts (LLM_VISION=1)
-
-	VisionModel string
+	BaseURL     string // e.g. https://api.example.com/v1
+	APIKey      string
+	Model       string
+	Client      *http.Client
+	Vision      bool   // model accepts image_url parts (LLM_VISION=1)
+	VisionModel string // optional separate model for image requests (LLM_VISION_MODEL)
 }
 
 type wirePart struct {
