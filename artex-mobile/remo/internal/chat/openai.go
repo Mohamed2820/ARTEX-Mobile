@@ -68,6 +68,9 @@ func (o *OpenAI) Complete(ctx context.Context, msgs []Message, onDelta func(stri
 	if o.Vision && o.VisionModel != "" {
 		for _, m := range msgs {
 			if len(m.Images) > 0 {
+				if strings.HasSuffix(o.BaseURL, "/ai/v1") {
+					return o.completeCFVision(ctx, msgs, onDelta)
+				}
 				model = o.VisionModel
 				break
 			}
@@ -125,4 +128,66 @@ func (o *OpenAI) Complete(ctx context.Context, msgs []Message, onDelta func(stri
 		return full.String(), err
 	}
 	return full.String(), nil
+}
+
+// completeCFVision uses Cloudflare Workers AI's native endpoint for image
+// requests: the OpenAI-compatible route rejects image parts for the Llama
+// vision model ("Unable to add image..."), while /ai/run takes prompt + image
+// (raw base64) and works. Non-streaming; the whole reply goes out as one delta.
+func (o *OpenAI) completeCFVision(ctx context.Context, msgs []Message, onDelta func(string)) (string, error) {
+	var prompt strings.Builder
+	img := ""
+	for _, m := range msgs {
+		switch m.Role {
+		case "system":
+			prompt.WriteString(m.Content + "\n\n")
+		case "assistant":
+			prompt.WriteString("المساعد: " + m.Content + "\n")
+		default:
+			prompt.WriteString("المستخدم: " + m.Content + "\n")
+		}
+		if len(m.Images) > 0 {
+			u := m.Images[len(m.Images)-1]
+			if i := strings.Index(u, "base64,"); i >= 0 {
+				u = u[i+len("base64,"):]
+			}
+			img = u
+		}
+	}
+	prompt.WriteString("المساعد:")
+	native := strings.TrimSuffix(o.BaseURL, "/v1") + "/run/" + o.VisionModel
+	body, _ := json.Marshal(map[string]any{"prompt": prompt.String(), "image": img, "max_tokens": 1024})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, native, bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if o.APIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+o.APIKey)
+	}
+	resp, err := o.Client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", fmt.Errorf("vision API %s: %s", resp.Status, strings.TrimSpace(string(raw[:min(len(raw), 2048)])))
+	}
+	var out struct {
+		Result struct {
+			Response string `json:"response"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return "", err
+	}
+	text := strings.TrimSpace(out.Result.Response)
+	if text == "" {
+		return "", fmt.Errorf("vision API: empty reply")
+	}
+	if onDelta != nil {
+		onDelta(text)
+	}
+	return text, nil
 }
