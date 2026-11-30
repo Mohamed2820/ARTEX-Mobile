@@ -20,7 +20,8 @@ type OpenAI struct {
 	Model   string
 	Client  *http.Client
 	Vision  bool // model accepts image_url parts (LLM_VISION=1)
-	VisionModel string // optional separate model for image requests (LLM_VISION_MODEL)
+
+	VisionModel string
 }
 
 type wirePart struct {
