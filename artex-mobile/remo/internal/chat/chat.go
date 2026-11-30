@@ -290,6 +290,7 @@ const plannerPrompt = `أنت مخطط مهام لمساعد اسمه ARTEX شغ
 - من 1 لـ 6 خطوات، كل خطوة أمر شل واحد غير تفاعلي بيتنفذ في جذر المشروع.
 - ممنوع أوامر تمسح ملفات أو تدفع أو ترفع بيانات (rm -rf، git push، curl لرفع بيانات، sudo).
 - التقدير estimate_minutes لازم يبقى مبني على عدد الخطوات ونوعها، مش رقم عشوائي.
+- أي رسالة فيها طلب شغل صريح (اعمل، شغّل، افحص، جرّب، راجع، صلّح، نزّل، ابني، اختبر، عدّل، جهّز، اعرض تقرير) لازم تبقى task=true، حتى لو التفاصيل ناقصة — حط خطوة أولى بتجمع المعلومات الناقصة.
 - لو الرسالة سؤال أو كلام عادي مش طلب شغل: رجّع {"task":false}
 ممنوع أي كلام خارج الـ JSON.`
 
@@ -317,6 +318,7 @@ func (w *Worker) plan(ctx context.Context, userText string) taskPlan {
 		w.logf("planner: %v", err)
 		return none
 	}
+	w.logf("planner raw: %s", short(out, 300))
 	out = strings.TrimSpace(out)
 	if i := strings.Index(out, "{"); i >= 0 {
 		if j := strings.LastIndex(out, "}"); j > i {
@@ -324,7 +326,12 @@ func (w *Worker) plan(ctx context.Context, userText string) taskPlan {
 		}
 	}
 	var p taskPlan
-	if err := json.Unmarshal([]byte(out), &p); err != nil || !p.Task || len(p.Steps) == 0 {
+	if err := json.Unmarshal([]byte(out), &p); err != nil {
+		w.logf("planner parse: %v", err)
+		return none
+	}
+	if !p.Task || len(p.Steps) == 0 {
+		w.logf("planner: no task (task=%v steps=%d)", p.Task, len(p.Steps))
 		return none
 	}
 	if strings.TrimSpace(p.Title) == "" {
