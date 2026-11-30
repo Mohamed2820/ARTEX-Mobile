@@ -13,4 +13,6 @@ export REMO_ID="${REMO_ID:-remo-$(hostname)}"
 export REMO_RUNNERS="${REMO_RUNNERS:-cloud}"
 
 echo "ريمو بيبدأ · id=$REMO_ID · runners=$REMO_RUNNERS"
+export LLM_VISION="${LLM_VISION:-1}"
+export LLM_VISION_MODEL="${LLM_VISION_MODEL:-@cf/meta/llama-3.2-11b-vision-instruct}"
 exec go run ./cmd/remo
