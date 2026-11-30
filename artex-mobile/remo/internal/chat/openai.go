@@ -20,6 +20,7 @@ type OpenAI struct {
 	Model   string
 	Client  *http.Client
 	Vision  bool // model accepts image_url parts (LLM_VISION=1)
+	VisionModel string // optional separate model for image requests (LLM_VISION_MODEL)
 }
 
 type wirePart struct {
@@ -63,7 +64,16 @@ func NewOpenAI(baseURL, key, model string) *OpenAI {
 }
 
 func (o *OpenAI) Complete(ctx context.Context, msgs []Message, onDelta func(string)) (string, error) {
-	body, _ := json.Marshal(map[string]any{"model": o.Model, "messages": toWire(msgs, o.Vision), "stream": true})
+	model := o.Model
+	if o.Vision && o.VisionModel != "" {
+		for _, m := range msgs {
+			if len(m.Images) > 0 {
+				model = o.VisionModel
+				break
+			}
+		}
+	}
+	body, _ := json.Marshal(map[string]any{"model": model, "messages": toWire(msgs, o.Vision), "stream": true})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, o.BaseURL+"/chat/completions", bytes.NewReader(body))
 	if err != nil {
 		return "", err
