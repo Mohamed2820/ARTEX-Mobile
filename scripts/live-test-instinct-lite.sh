@@ -2,6 +2,7 @@
 # Live test for the instinct-lite project: real build + real APK analysis +
 # real SQLite deletion test. Free tooling only, no push, no release.
 set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 WORK=/tmp/pentest
 OUT=$WORK/report.txt
 mkdir -p "$WORK"
@@ -13,7 +14,7 @@ say "== [1/6] toolchain"
 if ! command -v java >/dev/null 2>&1; then
   sudo apt-get update -qq >>"$OUT" 2>&1 && sudo apt-get install -y -qq openjdk-17-jdk-headless unzip curl >>"$OUT" 2>&1
 fi
-command -v java >/dev/null 2>&1 && say "java: $(java -version 2>&1 | head -1)" || say "java: MISSING"
+command -v java >/dev/null 2>&1 && say "java: $(java -version 2>&1 | head -1)" || { say "java: MISSING (apt output below)"; tail -3 "$OUT"; }
 
 SDK=$WORK/android-sdk
 export ANDROID_SDK_ROOT=$SDK ANDROID_HOME=$SDK
@@ -55,5 +56,6 @@ else
 fi
 
 say "== [6/6] sqlite deletion test (same schema as Db.kt)"
-python3 "$WORK/sqlite_delete_test.py" | tee -a "$OUT"
+cp -f "$SCRIPT_DIR/sqlite_delete_test.py" "$WORK/" 2>/dev/null || true
+python3 "$WORK/sqlite_delete_test.py" 2>&1 | tee -a "$OUT"
 say "== done"
