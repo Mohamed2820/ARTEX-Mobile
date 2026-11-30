@@ -69,6 +69,9 @@ func (l *fakeLLM) Complete(_ context.Context, m []Message, on func(string)) (str
 	if len(m) > 0 && m[0].Role == "system" && m[0].Content == plannerPrompt {
 		return `{"task":false}`, nil
 	}
+	if len(m) > 0 && m[0].Role == "system" && m[0].Content == searchDecidePrompt {
+		return "NO", nil
+	}
 	l.calls = append(l.calls, m)
 	if l.err != nil {
 		return "", l.err
@@ -291,5 +294,16 @@ func TestDegenerate(t *testing.T) {
 		if degenerate(s) {
 			t.Errorf("%q should be fine", s)
 		}
+	}
+}
+
+func TestWebSafety(t *testing.T) {
+	for _, u := range []string{"http://127.0.0.1/x", "http://localhost:8080", "file:///etc/passwd", "http://169.254.169.254/"} {
+		if _, err := safeURL(u); err == nil {
+			t.Errorf("%s should be blocked", u)
+		}
+	}
+	if got := htmlToText("<html><head><title>x</title></head><body><script>bad()</script><p>مرحبا</p><p>hi</p></body></html>"); !strings.Contains(got, "مرحبا") || strings.Contains(got, "bad") {
+		t.Errorf("htmlToText: %q", got)
 	}
 }
