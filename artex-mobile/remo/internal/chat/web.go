@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"encoding/base64"
+	"encoding/xml"
 	"fmt"
 	"html"
 	"io"
@@ -161,6 +162,15 @@ func (w *Worker) webContext(ctx context.Context, userText string) string {
 	if w.LLM == nil || len([]rune(strings.TrimSpace(userText))) < 8 {
 		return ""
 	}
+	for kw, feed := range knownFeeds {
+		if strings.Contains(userText, kw) {
+			if txt, err := webFeed(ctx, feed); err == nil {
+				return "--- خلاصة أخبار " + kw + " الرسمية (RSS) من " + feed + " (كل سطر: العنوان | الرابط | تاريخ النشر المكتوب في الخلاصة؛ قارن التاريخ بتاريخ النهاردة وقول لو قديم) ---\n" + txt + "\n"
+			} else {
+				w.logf("web feed %s: %v", feed, err)
+			}
+		}
+	}
 	out, err := w.LLM.Complete(ctx, []Message{
 		{Role: "system", Content: searchDecidePrompt},
 		{Role: "user", Content: short(userText, 600)},
@@ -306,6 +316,52 @@ func webHeadlines(ctx context.Context, raw string) (string, error) {
 	}
 	if n == 0 {
 		return "", fmt.Errorf("مفيش عناوين اتقرأت من الصفحة")
+	}
+	return sb.String(), nil
+}
+
+// knownFeeds maps a site name to its official RSS feed (verified reachable).
+var knownFeeds = map[string]string{
+	"المصري اليوم": "https://www.almasryalyoum.com/rss/rssfeeds",
+}
+
+type rssDoc struct {
+	Items []struct {
+		Title   string `xml:"title"`
+		Link    string `xml:"link"`
+		PubDate string `xml:"pubDate"`
+	} `xml:"channel>item"`
+}
+
+// webFeed reads an RSS feed and lists titles, links and publish dates exactly as written.
+func webFeed(ctx context.Context, raw string) (string, error) {
+	u, err := safeURL(raw)
+	if err != nil {
+		return "", err
+	}
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	req.Header.Set("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36")
+	resp, err := webClient.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return "", fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	var d rssDoc
+	if err := xml.NewDecoder(io.LimitReader(resp.Body, 3<<20)).Decode(&d); err != nil {
+		return "", err
+	}
+	var sb strings.Builder
+	for i, it := range d.Items {
+		if i >= 25 {
+			break
+		}
+		fmt.Fprintf(&sb, "- %s | %s | %s\n", strings.TrimSpace(it.Title), strings.TrimSpace(it.Link), strings.TrimSpace(it.PubDate))
+	}
+	if sb.Len() == 0 {
+		return "", fmt.Errorf("feed فاضي")
 	}
 	return sb.String(), nil
 }
