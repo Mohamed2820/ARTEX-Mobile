@@ -11,7 +11,7 @@ import {
   type Thread,
 } from '../lib/api'
 import { splitBlocks } from '../lib/format'
-import { canSpeak, fileBlock, isTextFile, readTextFile, shrinkImage, speak, speechRecognitionCtor, stopSpeaking } from '../lib/media'
+import { canSpeak, fileBlock, isTextFile, readPdfText, readTextFile, shrinkImage, videoContactSheet, speak, speechRecognitionCtor, stopSpeaking } from '../lib/media'
 
 function Bubble({ m }: { m: ChatMessage }) {
   const mine = m.role === 'user'
@@ -121,11 +121,18 @@ export default function Chat({ project, onNav, onSignOut }: { project: Project; 
           if (images.length >= 4) throw new Error('الحد الأقصى 4 صور')
           const a = await shrinkImage(f)
           setImages((p) => [...p, a])
+        } else if (f.type.startsWith('video/')) {
+          if (images.length >= 4) throw new Error('الحد الأقصى 4 صور')
+          const a = await videoContactSheet(f)
+          setImages((p) => [...p, a])
+        } else if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) {
+          const t = await readPdfText(f)
+          setFiles((p) => [...p, { name: f.name, text: t }])
         } else if (isTextFile(f)) {
           const t = await readTextFile(f)
           setFiles((p) => [...p, { name: f.name, text: t }])
         } else {
-          throw new Error(`نوع الملف ${f.name} مش مدعوم لسه (بدعم الصور وملفات النص والكود)`)
+          throw new Error(`نوع الملف ${f.name} مش مدعوم لسه (بدعم الصور والفيديو وPDF وملفات النص والكود)`)
         }
       } catch (err) {
         setError(err instanceof Error ? err.message : 'مشكلة في الملف')
@@ -268,7 +275,7 @@ export default function Chat({ project, onNav, onSignOut }: { project: Project; 
         </div>
       )}
       <form onSubmit={send} className="gpt-composer">
-        <input ref={fileRef} type="file" hidden multiple accept="image/*,text/*,.md,.json,.csv,.py,.js,.ts,.tsx,.go,.sql,.yaml,.yml,.log" onChange={onPick} />
+        <input ref={fileRef} type="file" hidden multiple accept="image/*,video/*,application/pdf,.pdf,text/*,.md,.json,.csv,.py,.js,.ts,.tsx,.go,.sql,.yaml,.yml,.log" onChange={onPick} />
         <button type="button" className="icon" aria-label="إرفاق" onClick={() => fileRef.current?.click()}>＋</button>
         <textarea value={text} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} rows={1} maxLength={20000} placeholder="اكتب رسالتك…" />
         <button type="button" className={listening ? 'icon on' : 'icon'} aria-label="ميكروفون" onClick={toggleMic}>🎤</button>
