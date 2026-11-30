@@ -1,0 +1,6 @@
+# secrets never enter the repo
+.env
+.env.local
+*.env.local
+node_modules/
+dist/
