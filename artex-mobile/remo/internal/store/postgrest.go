@@ -172,3 +172,45 @@ func (p *PostgREST) ConsumeConnectorRequest(ctx context.Context, requestID strin
 	}
 	return *ref, nil
 }
+
+// insert POSTs one row to a PostgREST table and decodes the representation.
+func (p *PostgREST) insert(ctx context.Context, table string, row map[string]any, out any) error {
+	raw, err := json.Marshal(row)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.BaseURL+"/rest/v1/"+table, bytes.NewReader(raw))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("apikey", p.APIKey)
+	req.Header.Set("Authorization", "Bearer "+p.APIKey)
+	req.Header.Set("Prefer", "return=representation")
+	resp, err := p.Client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("insert %s: %s: %s", table, resp.Status, strings.TrimSpace(string(data)))
+	}
+	if out == nil || len(bytes.TrimSpace(data)) == 0 {
+		return nil
+	}
+	return json.Unmarshal(data, out)
+}
+
+// PostToThread writes one assistant message into a chat thread: this is how
+// ARTEX reports task results back into the conversation they came from.
+func (p *PostgREST) PostToThread(ctx context.Context, threadID, content string) error {
+	if threadID == "" {
+		return nil
+	}
+	var id string
+	return p.rpc(ctx, "post_assistant_message", map[string]any{"p_thread": threadID, "p_content": content}, &id)
+}

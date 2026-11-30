@@ -18,6 +18,7 @@ type Task struct {
 	Status      string          `json:"status"`
 	Priority    int             `json:"priority"`
 	Payload     json.RawMessage `json:"payload"`
+	ThreadID    string          `json:"thread_id,omitempty"`
 	Attempts    int             `json:"attempts"`
 	MaxAttempts int             `json:"max_attempts"`
 	CreatedBy   string          `json:"created_by,omitempty"`
@@ -58,6 +59,7 @@ type Store interface {
 	ResumeState(ctx context.Context, taskID string) (ResumeState, error)
 	Complete(ctx context.Context, taskID, agentID, status string, result map[string]any) (bool, error)
 	RetryOrFail(ctx context.Context, taskID, reason string) (string, error)
+	PostToThread(ctx context.Context, threadID, content string) error
 }
 
 // ConnectorStore is the approval flow behind the connector vault.

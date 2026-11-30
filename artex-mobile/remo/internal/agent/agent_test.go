@@ -291,3 +291,4 @@ func TestConnectorStepDeniedExpiredOrUnconfiguredNeverRuns(t *testing.T) {
 		t.Fatalf("no connector store: completed=%s", st.completed)
 	}
 }
+func (f *fakeStore) PostToThread(ctx context.Context, threadID, content string) error { return nil }

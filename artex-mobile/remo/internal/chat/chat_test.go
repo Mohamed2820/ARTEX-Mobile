@@ -21,6 +21,7 @@ type fakeStore struct {
 	memory   map[string]string
 	nextID   int
 	threadOf map[string]string
+	created  [][]string
 }
 
 func newFake(u *UserMessage) *fakeStore {
@@ -62,6 +63,10 @@ type fakeLLM struct {
 }
 
 func (l *fakeLLM) Complete(_ context.Context, m []Message, on func(string)) (string, error) {
+	// The planner call never consumes the scripted replies.
+	if len(m) > 0 && m[0].Role == "system" && m[0].Content == plannerPrompt {
+		return `{"task":false}`, nil
+	}
 	l.calls = append(l.calls, m)
 	if l.err != nil {
 		return "", l.err
@@ -181,5 +186,45 @@ func TestToWireImages(t *testing.T) {
 	b, _ = json.Marshal(toWire(msgs, false))
 	if strings.Contains(string(b), "image_url") || strings.Contains(string(b), "base64") {
 		t.Fatalf("no-vision wire leaks image: %s", b)
+	}
+}
+func (f *fakeStore) CreateTask(ctx context.Context, threadID, projectID, title, goal string, steps []string) (string, error) {
+	f.created = append(f.created, steps)
+	return "task-1", nil
+}
+
+// taskLLM answers the planner with a real task and everything else with prose.
+type taskLLM struct{}
+
+func (l *taskLLM) Complete(_ context.Context, m []Message, on func(string)) (string, error) {
+	if len(m) > 0 && m[0].Content == plannerPrompt {
+		return `{"task":true,"title":"فحص المستودع","goal":"g","estimate_minutes":6,"steps":["git status","ls"]}`, nil
+	}
+	return "رد عادي", nil
+}
+
+// A real work request must start a real task and report the estimate in the
+// chat, never ask the user to approve a duration.
+func TestPlannerCreatesRealTaskAndReportsInChat(t *testing.T) {
+	st := newFake(msg())
+	w := &Worker{Store: st, LLM: &taskLLM{}, AgentID: "a", AllowedUsers: []string{"me"}}
+	if _, err := w.RunOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(st.created) != 1 || len(st.created[0]) != 2 {
+		t.Fatalf("created = %v", st.created)
+	}
+	all := ""
+	for _, c := range st.posted {
+		all += c
+	}
+	if !strings.Contains(all, "بدأت المهمة") || !strings.Contains(all, "6 دقيقة") {
+		t.Fatalf("chat message missing start or estimate: %q", all)
+	}
+	if strings.Contains(all, "رد عادي") {
+		t.Fatalf("prose reply used when a task started: %q", all)
+	}
+	if strings.Contains(all, "مناسب") {
+		t.Fatalf("asked the user to approve a duration: %q", all)
 	}
 }

@@ -108,6 +108,11 @@ func (a *Agent) Execute(ctx context.Context, task *store.Task) error {
 		return a.fail(ctx, task, "المهمة ملهاش خطوات قابلة للتنفيذ (تخطيط ARTEX لسه مش متوصل)")
 	}
 
+	if task.ThreadID != "" {
+		_ = a.Store.PostToThread(context.WithoutCancel(ctx), task.ThreadID,
+			fmt.Sprintf("بدأت تنفيذ: %s (%d خطوة).", task.Title, len(payload.Steps)))
+	}
+
 	state, err := a.Store.ResumeState(ctx, task.ID)
 	if err != nil {
 		return fmt.Errorf("resume_state: %w", err)
@@ -169,6 +174,11 @@ func (a *Agent) Execute(ctx context.Context, task *store.Task) error {
 	})
 	if err != nil {
 		return fmt.Errorf("complete: %w", err)
+	}
+	if task.ThreadID != "" {
+		_ = a.Store.PostToThread(context.WithoutCancel(ctx), task.ThreadID,
+			fmt.Sprintf("خلصت: %s — %d خطوة في %d ثانية. التفاصيل في سجل المهمة.",
+				task.Title, len(payload.Steps), int(time.Since(started).Seconds())))
 	}
 	a.logf("خلصت مهمة %s", task.ID)
 	return nil

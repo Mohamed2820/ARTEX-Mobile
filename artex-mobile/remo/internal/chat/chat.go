@@ -50,6 +50,7 @@ type Store interface {
 	UpdateAssistant(ctx context.Context, id, content string) error
 	FinishChat(ctx context.Context, userMsgID, status string) error
 	UpsertMemory(ctx context.Context, projectID, key string, value map[string]any) error
+	CreateTask(ctx context.Context, threadID, projectID, title, goal string, steps []string) (string, error)
 }
 
 // Worker answers pending chat messages.
@@ -134,6 +135,18 @@ func (w *Worker) RunOnce(ctx context.Context) (bool, error) {
 		return true, fmt.Errorf("chat_context: %w", err)
 	}
 	msgs := buildMessages(cctx)
+
+	// A request for real work becomes a real task: ARTEX starts it now and
+	// reports the result back into this same thread.
+	if plan := w.plan(bg, um.Content); plan.Task {
+		if id, terr := w.Store.CreateTask(bg, um.ThreadID, cctx.ProjectID, plan.Title, plan.Goal, plan.Steps); terr == nil {
+			w.logf("مهمة جديدة %s من الشات", id)
+			_, _ = w.Store.PostAssistant(bg, um.ThreadID, startedReply(plan))
+			return true, w.Store.FinishChat(bg, um.ID, "done")
+		} else {
+			w.logf("فشل إنشاء مهمة: %v", terr)
+		}
+	}
 
 	replyID, err := w.Store.PostAssistant(bg, um.ThreadID, "…")
 	if err != nil {
@@ -268,4 +281,64 @@ func (w *Worker) Loop(ctx context.Context) {
 		case <-time.After(poll):
 		}
 	}
+}
+
+const plannerPrompt = `أنت مخطط مهام لمساعد اسمه ARTEX شغال على مشروع المستخدم.
+لو رسالة المستخدم بتطلب شغل حقيقي على المشروع (تشغيل كود، فحص، مراجعة، اختبارات، بحث في الملفات، تقرير، تعديل ملفات) رجّع JSON فقط بالشكل:
+{"task":true,"title":"عنوان قصير","goal":"المطلوب بالضبط","estimate_minutes":N,"steps":["أمر شل واحد","أمر شل تاني"]}
+شروط:
+- من 1 لـ 6 خطوات، كل خطوة أمر شل واحد غير تفاعلي بيتنفذ في جذر المشروع.
+- ممنوع أوامر تمسح ملفات أو تدفع أو ترفع بيانات (rm -rf، git push، curl لرفع بيانات، sudo).
+- التقدير estimate_minutes لازم يبقى مبني على عدد الخطوات ونوعها، مش رقم عشوائي.
+- لو الرسالة سؤال أو كلام عادي مش طلب شغل: رجّع {"task":false}
+ممنوع أي كلام خارج الـ JSON.`
+
+// taskPlan is what the planner decides for one user message.
+type taskPlan struct {
+	Task     bool     `json:"task"`
+	Title    string   `json:"title"`
+	Goal     string   `json:"goal"`
+	Steps    []string `json:"steps"`
+	Estimate int      `json:"estimate_minutes"`
+}
+
+// plan asks the model whether this message is real work, and if so for the
+// shell steps and a scope-based estimate. Anything unparsable means no task.
+func (w *Worker) plan(ctx context.Context, userText string) taskPlan {
+	var none taskPlan
+	if w.LLM == nil || strings.TrimSpace(userText) == "" {
+		return none
+	}
+	out, err := w.LLM.Complete(ctx, []Message{
+		{Role: "system", Content: plannerPrompt},
+		{Role: "user", Content: userText},
+	}, func(string) {})
+	if err != nil {
+		w.logf("planner: %v", err)
+		return none
+	}
+	out = strings.TrimSpace(out)
+	if i := strings.Index(out, "{"); i >= 0 {
+		if j := strings.LastIndex(out, "}"); j > i {
+			out = out[i : j+1]
+		}
+	}
+	var p taskPlan
+	if err := json.Unmarshal([]byte(out), &p); err != nil || !p.Task || len(p.Steps) == 0 {
+		return none
+	}
+	if strings.TrimSpace(p.Title) == "" {
+		p.Title = short(strings.TrimSpace(userText), 80)
+	}
+	if p.Estimate <= 0 {
+		p.Estimate = 2 * len(p.Steps)
+	}
+	return p
+}
+
+// startedReply is the message ARTEX posts when a real task starts: the
+// estimate and its basis, never a question about the time.
+func startedReply(p taskPlan) string {
+	return fmt.Sprintf("بدأت المهمة فعلاً دلوقتي: %s\nالتقدير: %d دقيقة — الأساس: %d خطوات تنفيذ.\nالنتيجة هتوصلك هنا في نفس المحادثة لما تخلص.",
+		p.Title, p.Estimate, len(p.Steps))
 }

@@ -1,6 +1,9 @@
 package store
 
 import (
+	"strings"
+	"os"
+	"fmt"
 	"context"
 
 	"github.com/Mohamed2820/ARTEX-Mobile/artex-mobile/remo/internal/chat"
@@ -42,4 +45,67 @@ func (c ChatStore) FinishChat(ctx context.Context, userMsgID, status string) err
 
 func (c ChatStore) UpsertMemory(ctx context.Context, projectID, key string, value map[string]any) error {
 	return c.P.rpc(ctx, "upsert_memory", map[string]any{"p_project": projectID, "p_key": key, "p_value": value, "p_kind": "chat"}, nil)
+}
+
+// StepCwd is where chat-created task steps run.
+func StepCwd() string {
+	if v := strings.TrimSpace(os.Getenv("REMO_STEP_CWD")); v != "" {
+		return v
+	}
+	return "/workspaces/ARTEX-Mobile"
+}
+
+// MaxChatSteps caps how many shell steps one chat request may queue.
+const MaxChatSteps = 6
+
+// CreateTask queues a real task for the agent worker, linked to the chat
+// thread it came from, so the result can be posted back into that thread.
+func (c ChatStore) CreateTask(ctx context.Context, threadID, projectID, title, goal string, steps []string) (string, error) {
+	clean := make([]string, 0, len(steps))
+	for _, s := range steps {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			continue
+		}
+		clean = append(clean, s)
+		if len(clean) == MaxChatSteps {
+			break
+		}
+	}
+	if len(clean) == 0 {
+		return "", fmt.Errorf("create_task: no steps")
+	}
+	if len(title) > 120 {
+		title = title[:120]
+	}
+	cwd := StepCwd()
+	plan := make([]Step, 0, len(clean))
+	for _, s := range clean {
+		plan = append(plan, Step{Run: s, Cwd: cwd, TimeoutSeconds: 600})
+	}
+	row := map[string]any{
+		"thread_id":  threadID,
+		"project_id": projectID,
+		"title":      title,
+		"goal":       goal,
+		"runner":     "cloud",
+		"status":     "queued",
+		"payload":    map[string]any{"steps": plan},
+	}
+	var out []struct {
+		ID string `json:"id"`
+	}
+	if err := c.P.insert(ctx, "tasks", row, &out); err != nil {
+		return "", err
+	}
+	if len(out) == 0 {
+		return "", fmt.Errorf("create_task: empty response")
+	}
+	return out[0].ID, nil
+}
+
+// PostToThread reports into a chat thread.
+func (c ChatStore) PostToThread(ctx context.Context, threadID, content string) error {
+	_, err := c.PostAssistant(ctx, threadID, content)
+	return err
 }
