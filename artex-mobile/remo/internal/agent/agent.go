@@ -96,7 +96,7 @@ func (a *Agent) RunOnce(ctx context.Context) (bool, error) {
 // Execute runs the task's remaining steps.
 func (a *Agent) Execute(ctx context.Context, task *store.Task) error {
 	if !a.allowed(task.CreatedBy) {
-		return a.fail(ctx, task, "صاحب المهمة مش مسموح له بالتنفيذ على ريمو")
+		return a.fail(ctx, task, "صاحب المهمة مش مسموح له بالتنفيذ على ARTEX")
 	}
 	var payload store.Payload
 	if len(task.Payload) > 0 {
@@ -224,7 +224,7 @@ func (a *Agent) allowed(user string) bool {
 // read from ريمو's own environment by the approved secret_ref.
 func (a *Agent) connectorSecret(ctx context.Context, task *store.Task, step store.Step) (map[string]string, error) {
 	if a.Connectors == nil {
-		return nil, errors.New("الـ connectors مش متفعلة على ريمو")
+		return nil, errors.New("الـ connectors مش متفعلة على ARTEX")
 	}
 	action := "تشغيل الأمر: " + step.Run
 	id, err := a.Connectors.RequestConnectorUse(ctx, task.ID, step.Connector, action)
