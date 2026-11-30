@@ -50,7 +50,7 @@ type Store interface {
 	UpdateAssistant(ctx context.Context, id, content string) error
 	FinishChat(ctx context.Context, userMsgID, status string) error
 	UpsertMemory(ctx context.Context, projectID, key string, value map[string]any) error
-	CreateTask(ctx context.Context, threadID, projectID, title, goal string, steps []string) (string, error)
+	CreateTask(ctx context.Context, threadID, projectID, createdBy, title, goal string, steps []string) (string, error)
 }
 
 // Worker answers pending chat messages.
@@ -140,7 +140,7 @@ func (w *Worker) RunOnce(ctx context.Context) (bool, error) {
 	// A request for real work becomes a real task: ARTEX starts it now and
 	// reports the result back into this same thread.
 	if plan := w.plan(bg, um.Content); plan.Task {
-		if id, terr := w.Store.CreateTask(bg, um.ThreadID, cctx.ProjectID, plan.Title, plan.Goal, plan.Steps); terr == nil {
+		if id, terr := w.Store.CreateTask(bg, um.ThreadID, cctx.ProjectID, um.UserID, plan.Title, plan.Goal, plan.Steps); terr == nil {
 			w.logf("مهمة جديدة %s من الشات", id)
 			_, _ = w.Store.PostAssistant(bg, um.ThreadID, startedReply(plan))
 			return true, w.Store.FinishChat(bg, um.ID, "done")

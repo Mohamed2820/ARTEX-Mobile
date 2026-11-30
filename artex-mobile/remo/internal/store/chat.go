@@ -60,7 +60,7 @@ const MaxChatSteps = 6
 
 // CreateTask queues a real task for the agent worker, linked to the chat
 // thread it came from, so the result can be posted back into that thread.
-func (c ChatStore) CreateTask(ctx context.Context, threadID, projectID, title, goal string, steps []string) (string, error) {
+func (c ChatStore) CreateTask(ctx context.Context, threadID, projectID, createdBy, title, goal string, steps []string) (string, error) {
 	clean := make([]string, 0, len(steps))
 	for _, s := range steps {
 		s = strings.TrimSpace(s)
@@ -91,6 +91,9 @@ func (c ChatStore) CreateTask(ctx context.Context, threadID, projectID, title, g
 		"runner":     "cloud",
 		"status":     "queued",
 		"payload":    map[string]any{"steps": plan},
+	}
+	if createdBy != "" {
+		row["created_by"] = createdBy
 	}
 	var out []struct {
 		ID string `json:"id"`

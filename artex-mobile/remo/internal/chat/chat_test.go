@@ -188,7 +188,7 @@ func TestToWireImages(t *testing.T) {
 		t.Fatalf("no-vision wire leaks image: %s", b)
 	}
 }
-func (f *fakeStore) CreateTask(ctx context.Context, threadID, projectID, title, goal string, steps []string) (string, error) {
+func (f *fakeStore) CreateTask(ctx context.Context, threadID, projectID, createdBy, title, goal string, steps []string) (string, error) {
 	f.created = append(f.created, steps)
 	return "task-1", nil
 }
