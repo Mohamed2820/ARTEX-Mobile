@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -226,5 +228,32 @@ func TestPlannerCreatesRealTaskAndReportsInChat(t *testing.T) {
 	}
 	if strings.Contains(all, "مناسب") {
 		t.Fatalf("asked the user to approve a duration: %q", all)
+	}
+}
+
+// The planner must see the checkout, or it plans commands against paths that
+// do not exist.
+func TestRepoContextReadsCheckout(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("# مشروع تجريبي\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "marker-file.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	w := &Worker{RepoDir: dir}
+	got := w.repoContext()
+	if !strings.Contains(got, "marker-file.txt") {
+		t.Fatalf("repo context must list the checkout: %q", got)
+	}
+	if !strings.Contains(got, "مشروع تجريبي") {
+		t.Fatalf("repo context must include the README: %q", got)
+	}
+}
+
+func TestRepoContextEmptyWithoutDir(t *testing.T) {
+	w := &Worker{}
+	if got := w.repoContext(); got != "" {
+		t.Fatalf("no RepoDir must give empty context, got %q", got)
 	}
 }

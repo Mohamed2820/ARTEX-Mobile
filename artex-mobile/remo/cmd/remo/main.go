@@ -73,7 +73,8 @@ func main() {
 	cw := &chat.Worker{
 		Store: store.ChatStore{P: pg}, LLM: llm, AgentID: id,
 		AllowedUsers: a.AllowedUsers, Poll: a.Poll,
-		Log: func(format string, args ...any) { log.Printf(format, args...) },
+		RepoDir: repoDir(),
+		Log:     func(format string, args ...any) { log.Printf(format, args...) },
 	}
 
 	log.Printf("ريمو شغال · id=%s · runners=%v", a.ID, a.Runners)
@@ -93,6 +94,18 @@ func main() {
 		log.Fatalf("خطأ: %v", err)
 	}
 	log.Print("ريمو وقف")
+}
+
+// repoDir is the checkout ARTEX works in: the planner reads it for context and
+// steps run from its root.
+func repoDir() string {
+	if d := os.Getenv("REMO_REPO_DIR"); d != "" {
+		return d
+	}
+	if wd, err := os.Getwd(); err == nil {
+		return wd
+	}
+	return ""
 }
 
 func firstEnv(names ...string) string {

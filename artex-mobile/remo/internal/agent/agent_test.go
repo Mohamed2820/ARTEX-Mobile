@@ -21,6 +21,7 @@ type fakeStore struct {
 	result      map[string]any
 	retried     string
 	heartbeats  int
+	thread      []string
 }
 
 func (f *fakeStore) Claim(ctx context.Context, agentID string, lease time.Duration, runners []string) (*store.Task, error) {
@@ -291,4 +292,66 @@ func TestConnectorStepDeniedExpiredOrUnconfiguredNeverRuns(t *testing.T) {
 		t.Fatalf("no connector store: completed=%s", st.completed)
 	}
 }
-func (f *fakeStore) PostToThread(ctx context.Context, threadID, content string) error { return nil }
+func (f *fakeStore) PostToThread(ctx context.Context, threadID, content string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.thread = append(f.thread, content)
+	return nil
+}
+
+// The user must see the real result in the chat, not a step count.
+func TestExecutePostsRealOutputToThread(t *testing.T) {
+	st := &fakeStore{}
+	r := &fakeRunner{}
+	a := &Agent{Store: st, Runner: r, ID: "remo-1", Lease: time.Minute, AllowedUsers: []string{"u-owner"}}
+	task := taskWithSteps(t, "echo hi")
+	task.ThreadID = "th-1"
+
+	if err := a.Execute(context.Background(), task); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	joined := strings.Join(st.thread, "\n---\n")
+	if !strings.Contains(joined, "خلصت") {
+		t.Fatalf("no completion message: %q", joined)
+	}
+	if !strings.Contains(joined, "output of echo hi") {
+		t.Fatalf("result message must carry the step output: %q", joined)
+	}
+	if !strings.Contains(joined, "exit 0") {
+		t.Fatalf("result message must carry the exit code: %q", joined)
+	}
+}
+
+// A chat request must never delete the filesystem, even if the planner says so.
+func TestGuardBlocksDangerousStepBeforeItRuns(t *testing.T) {
+	for _, cmd := range []string{"rm -rf /", "sudo apt-get install x", "git push origin main", "git reset --hard HEAD~1"} {
+		t.Run(cmd, func(t *testing.T) {
+			st := &fakeStore{}
+			r := &fakeRunner{}
+			a := &Agent{Store: st, Runner: r, ID: "remo-1", AllowedUsers: []string{"u-owner"}}
+			task := taskWithSteps(t, cmd)
+			task.ThreadID = "th-1"
+			if err := a.Execute(context.Background(), task); err != nil {
+				t.Fatalf("execute: %v", err)
+			}
+			if len(r.ran) != 0 {
+				t.Fatalf("blocked command ran: %v", r.ran)
+			}
+			if st.completed != "failed" {
+				t.Fatalf("completed = %q, want failed", st.completed)
+			}
+			if joined := strings.Join(st.thread, "\n"); !strings.Contains(joined, "ممنوع") {
+				t.Fatalf("user must be told why it stopped: %q", joined)
+			}
+		})
+	}
+}
+
+// Ordinary cleanup commands must still run.
+func TestGuardAllowsNormalCommands(t *testing.T) {
+	for _, cmd := range []string{"rm -rf /tmp/pentest", "ls -1 | wc -l", "go test ./...", "curl -fsSL https://example.com"} {
+		if why := guardStep(cmd); why != "" {
+			t.Fatalf("%q was blocked: %s", cmd, why)
+		}
+	}
+}

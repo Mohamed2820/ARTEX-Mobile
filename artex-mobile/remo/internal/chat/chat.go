@@ -7,7 +7,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os/exec"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -62,6 +64,39 @@ type Worker struct {
 	Poll         time.Duration
 	StreamEvery  time.Duration
 	Log          func(format string, args ...any)
+	// RepoDir is the checkout the planner reads before writing steps, so the
+	// commands it plans point at files that really exist. Empty disables it.
+	RepoDir string
+
+	repoMu   sync.Mutex
+	repoText string
+	repoAt   time.Time
+}
+
+// repoContext returns a short, cached snapshot of the checkout: what is here,
+// what is dirty, and what the scripts and README say. The planner is a small
+// model that cannot look around, so without this it guesses paths.
+func (w *Worker) repoContext() string {
+	if w.RepoDir == "" {
+		return ""
+	}
+	w.repoMu.Lock()
+	defer w.repoMu.Unlock()
+	if w.repoText != "" && time.Since(w.repoAt) < 90*time.Second {
+		return w.repoText
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "sh", "-c",
+		"ls -1 | head -30; echo '--- git status'; git status --short 2>/dev/null | head -15; echo '--- log'; git log --oneline -3 2>/dev/null; echo '--- scripts'; ls -1 scripts 2>/dev/null | head -15; echo '--- README'; head -25 README.md 2>/dev/null")
+	cmd.Dir = w.RepoDir
+	out, err := cmd.Output()
+	if err != nil && len(out) == 0 {
+		return w.repoText
+	}
+	w.repoText = short(string(out), 3000)
+	w.repoAt = time.Now()
+	return w.repoText
 }
 
 const systemPrompt = `أنت "ARTEX" (أرتكس)، المساعد بتاع تطبيق ARTEX-Mobile. واسمك اللي بتقدم بيه نفسك هو ARTEX مش أي اسم تاني. التطبيق والمشروع ده بتاع محمد هشام، وهو اللي بيكلمك دلوقتي: المحادثة مفتوحة لحسابه المسموح له بس، فاعتبرها صاحب التطبيق. رد بنفس لغة المستخدم (غالباً عربي مصري)، باختصار وبوضوح، ولو سألك "مين أنت" عرّف نفسك كده.
@@ -75,8 +110,9 @@ const systemPrompt = `أنت "ARTEX" (أرتكس)، المساعد بتاع تط
 - الواجهة فيها إدخال صوتي (ميكروفون) وقراءة الردود بصوت، ودي حاجات المتصفح.
 
 اللي مش بتقدر تعمله — قولها بصراحة لو اتسألت:
-- مفيش عندك أدوات تنفيذ جوه المحادثة نفسها: مش بتشغّل كود ولا بتتصفح الإنترنت ولا بتفتح ملفات أو إيميل أو تقويم من الشات.
-- مش بتعدّل كود التطبيق ولا إعدادات GitHub من الشات.
+- مش بتتصفح الإنترنت ولا بتفتح إيميل أو تقويم من الشات.
+- مش بتدفع فلوس ولا بتشتري ولا بتحجز.
+- مش بتدفع كود لمستودع GitHub من الشات.
 - مش شغال 24/7: بيقف لما الـ Codespace ينام وبيرجع لما يتفتح.
 - مفيش موصل جاهز متظبط افتراضياً.
 
@@ -88,7 +124,8 @@ const systemPrompt = `أنت "ARTEX" (أرتكس)، المساعد بتاع تط
 - لو الطلب شغل حقيقي (مراجعة، فحص، تعديل، تقرير): قدّر المدة من نطاق الشغل نفسه (عدد الملفات أو الخطوات) في سطر واحد واذكر أساس التقدير، وبعدها كمّل من غير سؤال. لو النطاق مش واضح، قول "مش هقدر أقدّر قبل ما أشوف نطاق الشغل" وابدأ بأول خطوة بتحدد النطاق.
 - ممنوع تختلق رقم من غير أساس، وممنوع تعد بحاجة مش متاحة.
 - النتائج بتتسلّم هنا في نفس المحادثة دي، مش بتتحول لحد تاني.
-- اللي مش متاح لسه: إنك تبدأ مهمة تنفيذ من الشات نفسه، لأن مفيش أداة لإنشاء مهمة من المحادثة. فلو الطلب محتاج تنفيذ فعلي، قولها في سطر واحد بصراحة، وقدّر المدة اللي التنفيذ هياخدها، وقول إن التسليم هيكون هنا لما يتنفذ — من غير ما تدّعي إنك بدأت أو خلّصت.`
+- طلبات الشغل الحقيقية (تشغيل، فحص، اختبار، تعديل ملفات، تقرير) بتتحول لمهمة فعلية بتتنفذ على الـ Codespace، والنتيجة بترجع هنا في نفس المحادثة. متقولش إنك بدأت أو خلّصت بنفسك: النظام هو اللي بيبعت "بدأت المهمة" و"خلصت".
+- لو الأمر مش ممكن على الـ Codespace (محتاج جهاز أندرويد حقيقي، محاكي، أو دفع) قولها بصراحة في سطر واحد، واقترح أقرب حاجة ممكنة.`
 
 const noModelReply = "مفيش نموذج ذكاء اصطناعي متظبط على ARTEX لسه، فمقدرش أرد. المطلوب: تحط LLM_BASE_URL و LLM_API_KEY و LLM_MODEL كـ Codespaces secrets (مزود بيدعم OpenAI-compatible)."
 const notAllowedReply = "حسابك مش في قائمة المسموح لهم على ARTEX (REMO_ALLOWED_USERS)."
@@ -295,8 +332,10 @@ STEPS:
 - أمر شل تاني
 
 شروط:
-- من 1 لـ 6 خطوات، كل خطوة أمر شل واحد غير تفاعلي بيتنفذ في جذر المشروع.
-- ممنوع أوامر تمسح ملفات أو تدفع أو ترفع بيانات (rm -rf، git push، curl لرفع بيانات، sudo).
+- من 1 لـ 6 خطوات، كل خطوة أمر شل واحد غير تفاعلي بيتنفذ في جذر المشروع، وأقصى مدة للخطوة 30 دقيقة.
+- استخدم السكربتات الموجودة في مجلد scripts لو بتنفّذ نفس الشغل، بدل ما تختلق مسارات.
+- لو الطلب فيه تعديل كود، اكتب خطوات بتعدّل الملفات بأوامر آمنة (python3 أو sed أو cat > ملف) وبعدها خطوة تحقق (build أو test) — مش تعديل من غير تحقق.
+- ممنوع أوامر تمسح ملفات أو تدفع أو ترفع بيانات (rm -rf، git push، git reset --hard، curl لرفع بيانات، sudo) — دي مرفوضة برمجياً وهتفشّل المهمة.
 - ESTIMATE لازم يبقى مبني على عدد الخطوات ونوعها، مش رقم عشوائي.
 - لو الرسالة سؤال أو كلام عادي مش طلب شغل، اكتب سطر واحد بس:
 TASK: no
@@ -319,8 +358,12 @@ func (w *Worker) plan(ctx context.Context, userText string) taskPlan {
 	if w.LLM == nil || strings.TrimSpace(userText) == "" {
 		return none
 	}
+	sys := plannerPrompt
+	if rc := w.repoContext(); rc != "" {
+		sys += "\n\nحالة المشروع دلوقتي (مقروءة من الـ Codespace — استخدمها عشان خطواتك تشاور على ملفات موجودة فعلاً):\n" + rc
+	}
 	out, err := w.LLM.Complete(ctx, []Message{
-		{Role: "system", Content: plannerPrompt},
+		{Role: "system", Content: sys},
 		{Role: "user", Content: userText},
 	}, func(string) {})
 	if err != nil {
