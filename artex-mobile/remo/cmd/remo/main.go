@@ -64,6 +64,7 @@ func main() {
 	if u, m := os.Getenv("LLM_BASE_URL"), os.Getenv("LLM_MODEL"); u != "" && m != "" {
 		o := chat.NewOpenAI(u, os.Getenv("LLM_API_KEY"), m)
 		o.Vision = os.Getenv("LLM_VISION") == "1"
+		o.VisionModel = os.Getenv("LLM_VISION_MODEL")
 		llm = o
 		log.Printf("شات: النموذج %s", m)
 	} else {
