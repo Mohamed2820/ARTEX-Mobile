@@ -7,7 +7,7 @@
     }
   },
   "postCreateCommand": "cd artex-mobile/remo && go mod download && cd ../web && npm ci",
-  "postStartCommand": "nohup bash artex-mobile/scripts/codespaces-boot.sh > /tmp/remo.log 2>&1 &",
+  "postStartCommand": "bash artex-mobile/scripts/start-remo-bg.sh",
   "customizations": {
     "vscode": {
       "extensions": [
