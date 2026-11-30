@@ -198,7 +198,7 @@ type taskLLM struct{}
 
 func (l *taskLLM) Complete(_ context.Context, m []Message, on func(string)) (string, error) {
 	if len(m) > 0 && m[0].Content == plannerPrompt {
-		return `{"task":true,"title":"فحص المستودع","goal":"g","estimate_minutes":6,"steps":["git status","ls"]}`, nil
+		return "TASK: yes\nTITLE: فحص المستودع\nESTIMATE: 6\nSTEPS:\n- git status\n- ls", nil
 	}
 	return "رد عادي", nil
 }
