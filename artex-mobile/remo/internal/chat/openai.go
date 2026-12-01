@@ -64,8 +64,21 @@ func NewOpenAI(baseURL, key, model string) *OpenAI {
 	}
 }
 
+type cheapKey struct{}
+
+// cheapCtx marks a call as a small helper task (planning, search decision,
+// memory extraction) that should use the cheaper model to save free-tier quota.
+func cheapCtx(ctx context.Context) context.Context { return context.WithValue(ctx, cheapKey{}, true) }
+
+const cfCheapModel = "@cf/meta/llama-3.1-8b-instruct-fp8-fast"
+
 func (o *OpenAI) Complete(ctx context.Context, msgs []Message, onDelta func(string)) (string, error) {
 	model := o.Model
+	maxTok := 1200
+	if ctx.Value(cheapKey{}) != nil && strings.HasSuffix(o.BaseURL, "/ai/v1") {
+		model = cfCheapModel
+		maxTok = 400
+	}
 	if o.Vision && o.VisionModel != "" {
 		for _, m := range msgs {
 			if len(m.Images) > 0 {
@@ -77,7 +90,7 @@ func (o *OpenAI) Complete(ctx context.Context, msgs []Message, onDelta func(stri
 			}
 		}
 	}
-	body, _ := json.Marshal(map[string]any{"model": model, "messages": toWire(msgs, o.Vision), "stream": true})
+	body, _ := json.Marshal(map[string]any{"model": model, "messages": toWire(msgs, o.Vision), "stream": true, "max_tokens": maxTok})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, o.BaseURL+"/chat/completions", bytes.NewReader(body))
 	if err != nil {
 		return "", err

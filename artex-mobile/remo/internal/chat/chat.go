@@ -206,7 +206,10 @@ func (w *Worker) RunOnce(ctx context.Context) (bool, error) {
 	})
 	if err != nil {
 		partial := strings.TrimSpace(sb.String())
-		msg := "حصل خطأ وأنا بكلم النموذج: " + short(err.Error(), 300)
+		msg := "حصل خطأ وأنا بكلم النموذج، جرّب تاني بعد شوية."
+		if es := err.Error(); strings.Contains(es, "429") || strings.Contains(es, "neurons") {
+			msg = "الحصة المجانية اليومية للنموذج خلصت. بترجع لوحدها الساعة 12 بالليل بتوقيت UTC (2 الفجر بتوقيت القاهرة شتاءً و3 صيفاً). كلمني بعدها."
+		}
 		if partial != "" {
 			msg = partial + "\n\n[" + msg + "]"
 		}
@@ -259,7 +262,7 @@ func (w *Worker) remember(ctx context.Context, projectID, userText, reply string
 	if projectID == "" {
 		return
 	}
-	raw, err := w.LLM.Complete(ctx, []Message{
+	raw, err := w.LLM.Complete(cheapCtx(ctx), []Message{
 		{Role: "system", Content: extractPrompt},
 		{Role: "user", Content: "المستخدم: " + short(userText, 2000) + "\n\nالرد: " + short(reply, 2000)},
 	}, func(string) {})
@@ -371,7 +374,7 @@ func (w *Worker) plan(ctx context.Context, userText string) taskPlan {
 	if rc := w.repoContext(); rc != "" {
 		sys += "\n\nحالة المشروع دلوقتي (مقروءة من الـ Codespace — استخدمها عشان خطواتك تشاور على ملفات موجودة فعلاً):\n" + rc
 	}
-	out, err := w.LLM.Complete(ctx, []Message{
+	out, err := w.LLM.Complete(cheapCtx(ctx), []Message{
 		{Role: "system", Content: sys},
 		{Role: "user", Content: userText},
 	}, func(string) {})

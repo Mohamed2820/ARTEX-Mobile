@@ -137,9 +137,9 @@ func TestNoModelAndUnlistedUserAreExplicit(t *testing.T) {
 
 func TestModelErrorIsReportedNotInvented(t *testing.T) {
 	st := newFake(msg())
-	w := &Worker{Store: st, LLM: &fakeLLM{err: fmt.Errorf("boom 429")}, AllowedUsers: []string{"me"}}
+	w := &Worker{Store: st, LLM: &fakeLLM{err: fmt.Errorf("boom 500")}, AllowedUsers: []string{"me"}}
 	_, _ = w.RunOnce(context.Background())
-	if !strings.Contains(st.posted["a-1"], "boom 429") || st.status != "failed" {
+	if !(strings.Contains(st.posted["a-1"], "جرّب تاني") && !strings.Contains(st.posted["a-1"], "boom")) || st.status != "failed" {
 		t.Fatalf("posted=%v status=%s", st.posted, st.status)
 	}
 }

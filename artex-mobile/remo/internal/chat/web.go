@@ -28,7 +28,7 @@ var (
 	ddgLinkRe  = regexp.MustCompile(`(?is)<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)</a>`)
 	ddgSnipRe  = regexp.MustCompile(`(?is)<a[^>]+class="result__snippet"[^>]*>(.*?)</a>`)
 	webClient  = &http.Client{Timeout: 12 * time.Second}
-	maxPageTxt = 9000
+	maxPageTxt = 6000
 )
 
 const searchDecidePrompt = `قرر هل سؤال المستخدم محتاج بحث على الإنترنت عشان تجاوب صح (أخبار، أسعار، أحداث حالية، معلومة حقيقية متتغيرة، حاجة بتسأل عنها ومش متأكد منها). لو سمّى موقع معين (زي المصري اليوم، اليوم السابع، الأهرام) اكتب سطر واحد بس: FETCH: <رابط الصفحة الرئيسية الحقيقي للموقع>. غير كده لو محتاج بحث اكتب سطر واحد بس: SEARCH: <كلمات البحث المناسبة>. لو لأ (كلام عادي، رأي، مساعدة في المشروع، معلومة ثابتة تعرفها) اكتب: NO. ممنوع أي شرح.`
@@ -175,7 +175,7 @@ func (w *Worker) webContext(ctx context.Context, userText string) string {
 	if liveRe.MatchString(userText) {
 		forced = "SEARCH: " + short(strings.TrimSpace(userText), 120) + " " + dayStamp()
 	}
-	out, err := w.LLM.Complete(ctx, []Message{
+	out, err := w.LLM.Complete(cheapCtx(ctx), []Message{
 		{Role: "system", Content: searchDecidePrompt},
 		{Role: "user", Content: short(userText, 600)},
 	}, func(string) {})
@@ -219,9 +219,9 @@ func (w *Worker) webContext(ctx context.Context, userText string) string {
 	for _, h := range hits {
 		fmt.Fprintf(&sb, "* %s\n  %s\n  %s\n", h.Title, h.URL, short(h.Snippet, 300))
 	}
-	for i := 0; i < len(hits) && i < 3; i++ {
+	for i := 0; i < len(hits) && i < 2; i++ {
 		if txt, err := webGet(ctx, hits[i].URL); err == nil {
-			fmt.Fprintf(&sb, "--- صفحة %d (%s) ---\n%s\n", i+1, hits[i].URL, short(txt, 3000))
+			fmt.Fprintf(&sb, "--- صفحة %d (%s) ---\n%s\n", i+1, hits[i].URL, short(txt, 2500))
 		}
 	}
 	return sb.String()
