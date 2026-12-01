@@ -54,6 +54,8 @@ def rule(path,mask):
     os.close(p)
 for d in ["/usr","/lib","/lib64","/bin","/sbin","/etc","/proc"]: rule(d,RO)
 rule("/dev",RW); rule(work,RW)
+for d in os.environ.get("LK_RO","").split(":"):
+    if d: rule(d,RO)
 if libc.prctl(ctypes.c_int(38),ctypes.c_ulong(1),ctypes.c_ulong(0),ctypes.c_ulong(0),ctypes.c_ulong(0))!=0:
     print("lk-fail: prctl"); sys.exit(98)
 if libc.syscall(446,ctypes.c_int(fd),ctypes.c_uint32(0))!=0:
@@ -87,6 +89,15 @@ func runSample(ctx context.Context, lang, code string) (sandboxResult, error) {
 	default:
 		return sandboxResult{}, fmt.Errorf("لغة مش مدعومة: %s", lang)
 	}
+	// resolve the interpreter to an absolute path: node may live outside /usr (nvm)
+	roDir := "/usr"
+	if ip, lerr := exec.LookPath(interp); lerr == nil {
+		if r, e := filepath.EvalSymlinks(ip); e == nil {
+			ip = r
+		}
+		interp = ip
+		roDir = filepath.Dir(filepath.Dir(ip))
+	}
 	dir, err := os.MkdirTemp("", "artex-run-")
 	if err != nil {
 		return sandboxResult{}, err
@@ -116,7 +127,7 @@ func runSample(ctx context.Context, lang, code string) (sandboxResult, error) {
 		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		cmd := exec.CommandContext(cctx, a.argv[0], a.argv[1:]...)
 		cmd.Dir = a.cwd
-		cmd.Env = minimalEnv(dir)
+		cmd.Env = append(minimalEnv(dir), "LK_RO="+roDir)
 		var buf bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &buf, &buf
 		t0 := time.Now()
