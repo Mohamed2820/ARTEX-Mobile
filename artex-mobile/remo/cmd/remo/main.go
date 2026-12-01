@@ -67,6 +67,17 @@ func main() {
 		o.VisionModel = os.Getenv("LLM_VISION_MODEL")
 		llm = o
 		log.Printf("شات: النموذج %s", m)
+		provs, names := []chat.LLM{o}, []string{"primary"}
+		for _, p := range []string{"LLM2", "LLM3", "LLM4"} {
+			if u2, m2 := os.Getenv(p+"_BASE_URL"), os.Getenv(p+"_MODEL"); u2 != "" && m2 != "" && os.Getenv(p+"_API_KEY") != "" {
+				provs = append(provs, chat.NewOpenAI(u2, os.Getenv(p+"_API_KEY"), m2))
+				names = append(names, p+":"+m2)
+				log.Printf("شات: مزود احتياطي %s", m2)
+			}
+		}
+		if len(provs) > 1 {
+			llm = &chat.Fallback{Providers: provs, Names: names, Logf: func(f string, a ...any) { log.Printf(f, a...) }}
+		}
 	} else {
 		log.Print("شات: LLM_BASE_URL/LLM_MODEL مش متظبطين، الرد هيبقى رسالة توضيح")
 	}
