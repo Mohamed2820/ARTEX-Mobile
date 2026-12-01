@@ -373,7 +373,7 @@ func webFeed(ctx context.Context, raw string) (string, error) {
 		if i >= 25 {
 			break
 		}
-		fmt.Fprintf(&sb, "- %s | %s | %s\n", strings.TrimSpace(it.Title), prettyURL(strings.TrimSpace(it.Link)), strings.TrimSpace(it.PubDate))
+		fmt.Fprintf(&sb, "- %s | %s | %s\n", strings.TrimSpace(it.Title), prettyFull(strings.TrimSpace(it.Link)), strings.TrimSpace(it.PubDate))
 	}
 	if sb.Len() == 0 {
 		return "", fmt.Errorf("feed فاضي")
