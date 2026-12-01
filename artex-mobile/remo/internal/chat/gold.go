@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"fmt"
+	"log"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -36,6 +37,7 @@ func (w *Worker) goldReply(ctx context.Context, userText string) (string, bool) 
 	if err != nil {
 		hits, err = bingSearch(ctx, "سعر الذهب اليوم في مصر عيار 21 "+dayStamp())
 	}
+	log.Printf("gold: search hits=%d err=%v", len(hits), err)
 	var got []goldSrc
 	seen := map[string]bool{}
 	for i := 0; err == nil && i < len(hits) && i < 8 && len(got) < 2; i++ {
@@ -45,11 +47,13 @@ func (w *Worker) goldReply(ctx context.Context, userText string) (string, bool) 
 		}
 		txt, e := webGet(ctx, hits[i].URL)
 		if e != nil {
+			log.Printf("gold: fetch %s: %v", u.Host, e)
 			continue
 		}
 		txt = arDigits.Replace(txt)
 		m := goldNumRe.FindStringSubmatch(txt)
 		if m == nil {
+			log.Printf("gold: no price on %s", u.Host)
 			continue
 		}
 		p, e := strconv.Atoi(strings.Split(strings.ReplaceAll(m[1], ",", ""), ".")[0])
