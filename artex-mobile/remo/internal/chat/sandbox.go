@@ -14,6 +14,7 @@ import (
 
 var (
 	fenceRe  = regexp.MustCompile("(?s)```[ \t]*([A-Za-z0-9+#]*)[ \t]*\n(.*?)```")
+	attachRe = regexp.MustCompile("(?s)📎 ([^\n]+)\n```[ \t]*\n(.*?)```")
 	runIntRe = regexp.MustCompile(`شغّ?ل|جرّ?ب|نفّ?ذ|\brun\b|\bexecute\b`)
 )
 
@@ -58,7 +59,8 @@ func runSample(ctx context.Context, lang, code string) (sandboxResult, error) {
 	}
 	attempts := []attempt{
 		{"bubblewrap (من غير شبكة، ملفات قراءة فقط، بيئة فاضية)", []string{"bwrap", "--unshare-all", "--die-with-parent", "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--bind", dir, "/work", "--chdir", "/work", interp, file}, ""},
-		{"unshare (من غير شبكة، بيئة فاضية)", []string{"unshare", "-rn", interp, file}, dir},
+		{"unshare (شبكة معزولة، بيئة فاضية، /workspaces و/home و/root مخفية، /proc منفصل)", []string{"unshare", "-rnm", "--pid", "--fork", "--mount-proc", "sh", "-c", `for d in /workspaces /home /root /vscode /mnt /var/run/secrets; do if [ -d "$d" ]; then mount -t tmpfs tmpfs "$d" || { echo "unshare: mount-failed $d"; exit 97; }; fi; done; exec ` + interp + " " + file}, dir},
+		{"unshare (من غير شبكة، بيئة فاضية، الملفات لسه مقروءة)", []string{"unshare", "-rn", interp, file}, dir},
 		{"من غير عزل شبكة (بيئة فاضية ومجلد مؤقت بس)", []string{interp, file}, dir},
 	}
 	var last sandboxResult
@@ -105,6 +107,16 @@ func (w *Worker) sandboxReply(ctx context.Context, userText string) (string, boo
 		return "", false
 	}
 	m := fenceRe.FindStringSubmatch(userText)
+	if am := attachRe.FindStringSubmatch(userText); am != nil {
+		// an attached file arrives inlined as "📎 name" plus a fenced block: pick the language from its extension
+		name := strings.ToLower(strings.TrimSpace(am[1]))
+		switch {
+		case strings.HasSuffix(name, ".py"):
+			m = []string{"", "python", am[2]}
+		case strings.HasSuffix(name, ".js"), strings.HasSuffix(name, ".mjs"):
+			m = []string{"", "node", am[2]}
+		}
+	}
 	if m == nil {
 		return "", false
 	}
