@@ -120,7 +120,7 @@ func (o *OpenAI) Complete(ctx context.Context, msgs []Message, onDelta func(stri
 		if json.Unmarshal([]byte(data), &chunk) != nil || len(chunk.Choices) == 0 {
 			continue
 		}
-		if d := rawText(chunk.Choices[0].Delta.Content); d != "" {
+		if d := stripForeign(rawText(chunk.Choices[0].Delta.Content)); d != "" {
 			full.WriteString(d)
 			if onDelta != nil {
 				onDelta(d)
@@ -277,4 +277,16 @@ func rawText(r json.RawMessage) string {
 		}
 	}
 	return t
+}
+
+// stripForeign drops CJK, Hangul and Cyrillic characters the model sometimes
+// leaks into Arabic replies.
+func stripForeign(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Han, r) || unicode.Is(unicode.Hiragana, r) || unicode.Is(unicode.Katakana, r) ||
+			unicode.Is(unicode.Hangul, r) || unicode.Is(unicode.Cyrillic, r) {
+			return -1
+		}
+		return r
+	}, s)
 }
