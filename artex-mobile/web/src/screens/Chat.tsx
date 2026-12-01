@@ -51,6 +51,7 @@ export default function Chat({ project, onNav, onSignOut }: { project: Project; 
   const endRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const stickRef = useRef(true) // true while the reader is at the bottom
+  const progRef = useRef(false) // true while our own scroll-to-end is running
   const lastSigRef = useRef('')
   const fileRef = useRef<HTMLInputElement>(null)
   const recRef = useRef<{ stop(): void } | null>(null)
@@ -88,7 +89,11 @@ export default function Chat({ project, onNav, onSignOut }: { project: Project; 
     const changed = sig !== lastSigRef.current
     lastSigRef.current = sig
     const box = scrollRef.current
-    if (changed && stickRef.current && box) box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' })
+    if (changed && stickRef.current && box) {
+      progRef.current = true
+      box.scrollTop = box.scrollHeight
+      requestAnimationFrame(() => { progRef.current = false })
+    }
     // read a finished assistant reply aloud (only replies that arrive after the screen opened)
     const last = messages[messages.length - 1]
     if (!last) return
@@ -250,7 +255,8 @@ export default function Chat({ project, onNav, onSignOut }: { project: Project; 
         ref={scrollRef}
         onScroll={(e) => {
           const el = e.currentTarget
-          stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120
+          if (progRef.current) return
+          stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
         }}
       >
         {messages.map((m) => <Bubble key={m.id} m={m} />)}
