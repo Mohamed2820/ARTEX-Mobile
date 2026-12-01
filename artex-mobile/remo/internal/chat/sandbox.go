@@ -1,0 +1,131 @@
+package chat
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+)
+
+var (
+	fenceRe  = regexp.MustCompile("(?s)```[ \t]*([A-Za-z0-9+#]*)[ \t]*\n(.*?)```")
+	runIntRe = regexp.MustCompile(`شغّ?ل|جرّ?ب|نفّ?ذ|\brun\b|\bexecute\b`)
+)
+
+// minimalEnv is all a sample program gets: no tokens, no repo or account credentials.
+func minimalEnv(dir string) []string {
+	return []string{"PATH=/usr/local/bin:/usr/bin:/bin", "HOME=" + dir, "LANG=C.UTF-8", "PYTHONDONTWRITEBYTECODE=1"}
+}
+
+type sandboxResult struct {
+	Out       string
+	Exit      int
+	Isolation string
+	Took      time.Duration
+}
+
+// runSample runs one small python or node program in a throwaway directory, with
+// an empty environment, a 10 second limit, capped output, and the strongest
+// isolation this machine allows (bubblewrap with no network, else a network
+// namespace, else none). It reports which one it really used.
+func runSample(ctx context.Context, lang, code string) (sandboxResult, error) {
+	var interp, file string
+	switch lang {
+	case "python":
+		interp, file = "python3", "main.py"
+	case "node":
+		interp, file = "node", "main.js"
+	default:
+		return sandboxResult{}, fmt.Errorf("لغة مش مدعومة: %s", lang)
+	}
+	dir, err := os.MkdirTemp("", "artex-run-")
+	if err != nil {
+		return sandboxResult{}, err
+	}
+	defer os.RemoveAll(dir)
+	if err := os.WriteFile(filepath.Join(dir, file), []byte(code), 0o600); err != nil {
+		return sandboxResult{}, err
+	}
+	type attempt struct {
+		name string
+		argv []string
+		cwd  string
+	}
+	attempts := []attempt{
+		{"bubblewrap (من غير شبكة، ملفات قراءة فقط، بيئة فاضية)", []string{"bwrap", "--unshare-all", "--die-with-parent", "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--bind", dir, "/work", "--chdir", "/work", interp, file}, ""},
+		{"unshare (من غير شبكة، بيئة فاضية)", []string{"unshare", "-rn", interp, file}, dir},
+		{"من غير عزل شبكة (بيئة فاضية ومجلد مؤقت بس)", []string{interp, file}, dir},
+	}
+	var last sandboxResult
+	for i, a := range attempts {
+		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		cmd := exec.CommandContext(cctx, a.argv[0], a.argv[1:]...)
+		cmd.Dir = a.cwd
+		cmd.Env = minimalEnv(dir)
+		var buf bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &buf, &buf
+		t0 := time.Now()
+		err := cmd.Run()
+		took := time.Since(t0)
+		timedOut := cctx.Err() != nil
+		cancel()
+		out := buf.String()
+		code := 0
+		if err != nil {
+			if ee, ok := err.(*exec.ExitError); ok {
+				code = ee.ExitCode()
+			} else {
+				code = -1
+			}
+		}
+		if timedOut {
+			out += "\n[اتقفل بعد 10 ثواني]"
+		}
+		if r := []rune(out); len(r) > 3000 {
+			out = string(r[:3000]) + "\n[…اتقص]"
+		}
+		last = sandboxResult{Out: out, Exit: code, Isolation: a.name, Took: took}
+		// the wrapper itself failed (missing binary or no permission): try the next one
+		wrapperFailed := i < len(attempts)-1 && !timedOut && code != 0 && (strings.Contains(out, "bwrap:") || strings.Contains(out, "unshare:") || strings.Contains(out, "executable file not found") || code == -1)
+		if !wrapperFailed {
+			return last, nil
+		}
+	}
+	return last, nil
+}
+
+// sandboxReply runs a fenced code sample when the user asks to run it.
+func (w *Worker) sandboxReply(ctx context.Context, userText string) (string, bool) {
+	if !runIntRe.MatchString(userText) {
+		return "", false
+	}
+	m := fenceRe.FindStringSubmatch(userText)
+	if m == nil {
+		return "", false
+	}
+	lang := strings.ToLower(m[1])
+	switch lang {
+	case "python", "py", "python3":
+		lang = "python"
+	case "js", "javascript", "node":
+		lang = "node"
+	default:
+		if strings.Contains(m[2], "print(") || strings.Contains(m[2], "def ") || strings.Contains(m[2], "import ") {
+			lang = "python"
+		} else if strings.Contains(m[2], "console.log") {
+			lang = "node"
+		} else {
+			return "", false
+		}
+	}
+	res, err := runSample(ctx, lang, m[2])
+	if err != nil {
+		return "ما قدرتش أشغّل العينة: " + err.Error(), true
+	}
+	return fmt.Sprintf("نتيجة التشغيل الفعلي (%s)\nالعزل اللي اتطبق فعلاً: %s\nexit=%d، الزمن: %.1f ثانية\nالمخرجات:\n%s", lang, res.Isolation, res.Exit, res.Took.Seconds(), strings.TrimSpace(res.Out)), true
+}

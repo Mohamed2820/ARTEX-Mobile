@@ -167,6 +167,10 @@ func (w *Worker) RunOnce(ctx context.Context) (bool, error) {
 		_ = w.Store.FinishChat(bg, um.ID, "failed")
 		return true, fmt.Errorf("chat_context: %w", err)
 	}
+	if direct, ok := w.sandboxReply(bg, um.Content); ok {
+		_, _ = w.Store.PostAssistant(bg, um.ThreadID, direct)
+		return true, w.Store.FinishChat(bg, um.ID, "done")
+	}
 	if direct, ok := w.goldReply(bg, um.Content); ok {
 		_, _ = w.Store.PostAssistant(bg, um.ThreadID, direct)
 		return true, w.Store.FinishChat(bg, um.ID, "done")
