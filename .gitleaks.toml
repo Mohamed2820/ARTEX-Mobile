@@ -1,0 +1,30 @@
+# Gitleaks configuration for ARTEX-Mobile.
+# The default rule set is used unchanged. The only exemptions are the committed
+# canary decoy files and the fake keys that unit tests feed to parsers.
+
+title = "gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Canary decoys and fake keys used by tests"
+paths = [
+  '''(^|/)\.env\.decoy$''',
+  '''(^|/)config/backup/[^/]*\.decoy$''',
+  '''(^|/)notify/mask_test\.go$''',
+  '''(^|/)web/src/lib/mock/data\.ts$''',
+]
+regexes = [
+  '''abcd-1234-secret''',
+  '''0123456789abcdef0123456789abcdef''',
+  '''MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=''',
+  '''legacy-key-0123456789abcdefghijkl''',
+  '''SECtest123456''',
+  '''SECabcdef123456''',
+  '''LEAKPROBE0123456789abcdef''',
+  '''tool-cmd-plain''',
+  '''admin:1234''',
+  '''=leading-equals''',
+  '''sb_publishable_QskaqS9ZQ7x8kP3XhSVFtA_''',
+]

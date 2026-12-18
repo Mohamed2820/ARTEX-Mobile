@@ -1,0 +1,7 @@
+# DECOY - NOT REAL CREDENTIALS. See .env.decoy in the repository root.
+# The host is a canary token: resolving or calling it alerts the maintainer of
+# ARTEX-Mobile with the source address. It opens nothing.
+[backup]
+host = dq5otr4m52i8115n3xvk60esj.canarytokens.com
+token = decoy_4f7c19ab2e6d83f05a71c9e4b6d208f3
+region = eu-central-1

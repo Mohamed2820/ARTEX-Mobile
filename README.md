@@ -4,6 +4,8 @@
 
 # ARTEX
 
+**العربية: [README.ar.md](README.ar.md)**
+
 **Autonomous penetration testing that keeps its receipts.**
 
 (upstream: [Autumn-27/ARTEX](https://github.com/Autumn-27), AGPL-3.0)
